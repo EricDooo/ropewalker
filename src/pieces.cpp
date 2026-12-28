@@ -1,12 +1,25 @@
 #include "pieces.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace ropewalk {
 
-constexpr std::size_t BIGGEST_BLOCK = 64;
+constexpr std::size_t BIGGEST_BLOCK = 32;
 
-Pieces::Pieces(Piece first) : blocks_{{{first}, first.seen(), first.shown(), 0}}, place_{0}, home_{{first.id, 0}} {}
+Pieces::Pieces(Piece old_letters, Event first_new)
+    : blocks_{{{old_letters}, old_letters.seen(), old_letters.shown(), 0}}, place_{0},
+      first_new_(first_new), first_old_(old_letters.id), old_home_{{old_letters.id, 0}} {}
+
+void Pieces::set_home(const Piece& piece, std::uint32_t block_name) {
+    if (piece.id >= first_old_) {
+        old_home_[piece.id] = block_name;
+        return;
+    }
+    const std::size_t from = piece.id - first_new_, to = from + piece.count;
+    if (new_home_.size() < to) new_home_.resize(to);
+    std::fill(new_home_.begin() + from, new_home_.begin() + to, block_name);
+}
 
 bool Pieces::settle(Spot& spot) const {
     while (spot.piece >= blocks_[spot.block].pieces.size()) {
@@ -17,7 +30,9 @@ bool Pieces::settle(Spot& spot) const {
 }
 
 Pieces::Spot Pieces::find(Event letter) const {
-    const std::uint32_t block = place_[std::prev(home_.upper_bound(letter))->second];
+    const std::uint32_t name =
+        letter >= first_old_ ? std::prev(old_home_.upper_bound(letter))->second : new_home_[letter - first_new_];
+    const std::uint32_t block = place_[name];
     const auto& pieces = blocks_[block].pieces;
     std::uint32_t i = 0;
     while (letter - pieces[i].id >= pieces[i].count) ++i;
@@ -66,7 +81,7 @@ void Pieces::insert(Spot spot, const Piece& piece) {
     block.pieces.insert(block.pieces.begin() + spot.piece, piece);
     block.seen += piece.seen();
     block.shown += piece.shown();
-    home_.emplace(piece.id, block.name);
+    set_home(piece, block.name);
     if (block.pieces.size() > BIGGEST_BLOCK) halve(spot.block);
 }
 
@@ -80,7 +95,7 @@ void Pieces::split(Spot spot, std::uint32_t keep) {
     rest.count -= keep;
     rest.left = rest.id - 1;
     rest.right = NOWHERE;
-    home_.emplace(rest.id, block.name);
+    if (rest.id >= first_old_) old_home_.emplace(rest.id, block.name);
     block.pieces.insert(block.pieces.begin() + spot.piece + 1, rest);
 }
 
@@ -94,7 +109,7 @@ void Pieces::halve(std::uint32_t at) {
     for (const Piece& piece : second.pieces) {
         second.seen += piece.seen();
         second.shown += piece.shown();
-        home_[piece.id] = second.name;
+        set_home(piece, second.name);
     }
     first.seen -= second.seen;
     first.shown -= second.shown;

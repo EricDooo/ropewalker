@@ -45,9 +45,11 @@ void History::add(const NewRun& added) {
     const Event start = size(), end = start + added.count;
     if (!extend_last(added)) {
         const bool saw_everything = std::ranges::is_permutation(added.parents, heads_);
+        const bool carries_on = added.parents.size() == 1 && added.parents.front() + 1 == start;
         Run run{start, added.count, added.author, authors_[added.author].edits, added.at,
                 static_cast<std::uint32_t>(inserted_.size()), 0, static_cast<std::uint16_t>(added.parents.size()),
-                added.kind, saw_everything ? start : known_to(added.parents)};
+                added.kind, saw_everything ? start : known_to(added.parents),
+                carries_on ? runs_.back().line : start};
         if (added.parents.size() == 1) {
             run.parent = added.parents.front();
         } else {
@@ -103,7 +105,7 @@ Event History::known_to(std::vector<Event> version) const {
     Event known = 0;
     for (Event event : version) known = std::max(known, runs_[run_holding(event)].known);
     for (Event event : version)
-        if (runs_[run_holding(event)].start <= known) known = std::max(known, event + 1);
+        if (runs_[run_holding(event)].line <= known) known = std::max(known, event + 1);
     return known;
 }
 
@@ -114,10 +116,12 @@ std::string_view History::letters(const Run& run, Range events) const {
 }
 
 Event History::settled_before(Event start, Event known) const {
-    if (start == 0) return 0;
     Event settled = std::min(start, known);
-    for (std::size_t i = run_holding(start - 1) + 1; i-- > 0 && runs_[i].end() > settled;)
-        if (!runs_[i].saw_everything()) settled = std::min(settled, runs_[i].known);
+    while (start > settled) {
+        start = runs_[run_holding(start - 1)].line;
+        const Run& first = runs_[run_holding(start)];
+        if (!first.saw_everything()) settled = std::min(settled, first.known);
+    }
     return settled;
 }
 
@@ -148,9 +152,9 @@ void History::compare(std::span<const Event> a, std::span<const Event> b, Event 
         auto [event, known_to] = visits.top();
         visits.pop();
         undecided -= known_to != BOTH;
-        const Run& run = runs_[run_holding(event)];
+        const Event line = runs_[run_holding(event)].line;
         Event end = event + 1;
-        while (!visits.empty() && visits.top().event >= run.start) {
+        while (!visits.empty() && visits.top().event >= line) {
             const Visit other = visits.top();
             visits.pop();
             undecided -= other.known_to != BOTH;
@@ -159,8 +163,8 @@ void History::compare(std::span<const Event> a, std::span<const Event> b, Event 
             end = other.event + 1;
             known_to |= other.known_to;
         }
-        note(std::max(run.start, settled), end, known_to);
-        for (Event parent : parents(run)) visit(parent, known_to);
+        note(std::max(line, settled), end, known_to);
+        for (Event parent : parents(runs_[run_holding(line)])) visit(parent, known_to);
     }
 }
 

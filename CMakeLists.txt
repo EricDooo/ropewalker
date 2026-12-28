@@ -20,4 +20,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_executable(ropewalk-tests tests/tests.cpp)
   target_link_libraries(ropewalk-tests PRIVATE ropewalk)
   add_test(NAME ropewalk-tests COMMAND ropewalk-tests WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+  add_executable(ropewalk-speed tests/speed.cpp)
+  target_link_libraries(ropewalk-speed PRIVATE ropewalk)
 endif()

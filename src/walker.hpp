@@ -4,8 +4,8 @@
 // edit, the walker takes back whatever its author had not seen and puts back whatever they had. It
 // can then find the exact letters they meant, and where those are in the merged text.
 //
-// A walker only lives while edits overlap. Everything before `settled` is one block of letters it
-// never looks into, because everyone had already agreed on it.
+// Everything before `settled` is one block of letters it never looks into, because everyone had
+// already agreed on it. A walker can be kept to carry on from when more edits arrive.
 #pragma once
 
 #include "history.hpp"
@@ -20,8 +20,11 @@ class Walker {
 public:
     Walker(const History& history, Event settled);
 
-    // Replays events, which must follow on from the last ones. Changes `text` too, unless it is null.
-    void walk(Range events, Text* text);
+    // Replays every event up to `to` that it has not replayed yet. Changes `text` too, unless it is null.
+    void walk_to(Event to, Text* text);
+
+    Event settled() const { return settled_; }
+    Event end() const { return end_; }  // it has replayed everything before this
 
 private:
     struct Deletion {
@@ -37,7 +40,7 @@ private:
     Pieces::Found place_among_unseen(const Piece& piece, Pieces::Found start) const;
 
     const History& history_;
-    Event settled_;
+    Event settled_, end_;
     std::vector<Event> version_;       // the last events seen by the author being replayed
     Pieces pieces_;
     std::vector<Deletion> deletions_;  // in the order they happened

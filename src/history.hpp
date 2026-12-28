@@ -32,6 +32,7 @@ struct Run {
     std::uint16_t parents;
     Kind kind;
     Event known;               // its author had seen at least this many of the first events
+    Event line;                // from this event up to here, each one was made right after the one before
 
     Event end() const { return start + count; }
     bool saw_everything() const { return known == start; }

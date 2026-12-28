@@ -9,17 +9,18 @@ constexpr Event OLD_LETTERS = 0x80000000;
 
 // The old text can't have more letters than there were events, so that is a safe size for it.
 Walker::Walker(const History& history, Event settled)
-    : history_(history), settled_(settled), pieces_({OLD_LETTERS, settled + 1, NOWHERE, NOWHERE, 1, false}) {}
+    : history_(history), settled_(settled), end_(settled), pieces_({OLD_LETTERS, settled + 1, NOWHERE, NOWHERE, 1, false}, settled) {}
 
-void Walker::walk(Range events, Text* text) {
-    for (std::size_t i = history_.run_holding(events.from); events.from < events.to; ++i) {
+void Walker::walk_to(Event to, Text* text) {
+    if (end_ >= to) return;
+    for (std::size_t i = history_.run_holding(end_); end_ < to; ++i) {
         const Run& run = history_.runs()[i];
-        const Range part{events.from, std::min(run.end(), events.to)};
+        const Range part{end_, std::min(run.end(), to)};
         const Event previous = part.from - 1;
         go_to(part.from == run.start ? history_.parents(run) : std::span(&previous, 1));
         run.kind == Kind::Insert ? insert(run, part, text) : erase(run, part, text);
         version_ = {part.to - 1};
-        events.from = part.to;
+        end_ = part.to;
     }
 }
 

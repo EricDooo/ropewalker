@@ -26,8 +26,8 @@ How the bytes get from one person to the other is up to you.
 
 It uses the Eg-walker algorithm from [Collaborative Text Editing with Eg-walker](https://arxiv.org/abs/2409.14252)
 by Joseph Gentle and Martin Kleppmann. Each edit is stored just as it was made: a position and some letters.
-Extra work is only needed where edits overlap. The library then replays that stretch, works out which letters
-each person meant, and throws those notes away again.
+Extra work is only needed where edits overlap. The library then replays that stretch and works out which letters
+each person meant. It remembers that work for the next merge, and forgets it once everyone has caught up.
 
 | File | What it does |
 |---|---|
@@ -56,7 +56,21 @@ ctest --test-dir build -C Release
 ```
 
 The tests check 1,000 small documents with known answers, seven recorded ones (up to 947,337 edits), and random
-editing by four people at once.
+editing by groups who share often or rarely.
+
+## Speed
+
+| | Time |
+|---|---|
+| Typing a whole research paper, 259,778 edits | 18 ms |
+| Opening that paper again | 3 ms |
+| Merging a real Git history with many authors, 348,819 edits | 42 ms |
+| One merge between 2 people who share every few edits | 0.003 ms |
+| One merge between 8 people who share every 50 edits | 0.13 ms |
+| One merge between 16 people who share every 200 edits | 0.5 ms |
+
+Measured on one Windows PC with g++ 16.2 and `-O3`. To try it on yours, build as above and run `ropewalk-speed`
+from this folder.
 
 ## License
 

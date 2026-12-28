@@ -36,7 +36,8 @@ public:
         std::uint32_t shown;  // letters of the merged text before it
     };
 
-    explicit Pieces(Piece first);
+    // Starts with the letters from before the overlap. `first_new` is the first event after them.
+    Pieces(Piece old_letters, Event first_new);
 
     const Piece& operator[](Spot spot) const { return blocks_[spot.block].pieces[spot.piece]; }
     bool settle(Spot& spot) const;           // steps into the next block if needed; false at the end
@@ -57,11 +58,17 @@ private:
     };
 
     Spot find(Event letter) const;
+    void set_home(const Piece& piece, std::uint32_t block_name);
     void halve(std::uint32_t block);
 
     std::vector<Block> blocks_;
     std::vector<std::uint32_t> place_;      // where the block with this name is now
-    std::map<Event, std::uint32_t> home_;  // a piece's first letter -> the name of its block
+
+    // The name of the block each letter is in. New letters are looked up most, so each has its own
+    // entry. The old ones only have one for the first letter of each piece.
+    Event first_new_, first_old_;
+    std::vector<std::uint32_t> new_home_;
+    std::map<Event, std::uint32_t> old_home_;
 };
 
 }  // namespace ropewalk

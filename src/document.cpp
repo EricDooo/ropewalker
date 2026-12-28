@@ -15,11 +15,13 @@ struct Document::Parts {
     std::uint32_t me = 0;
     History history;
     Text text;
+    std::optional<Walker> walker;  // kept between merges, so the next one can carry on from it
 
     enum class Outcome { Added, AlreadyHere, TooEarly };
     Outcome add(const Change& change);
     void show_events_from(Event from);
     void show_directly(const Run& run, Range events);
+    void ready_walker(Event from, Event known);
 };
 
 Document::Document(std::string author) : parts_(std::make_unique<Parts>()) {
@@ -129,7 +131,7 @@ Document::Parts::Outcome Document::Parts::add(const Change& change) {
         }
     }
     const std::string_view letters = std::string_view(change.text).substr(byte_of_letter(change.text, skip));
-    const Run shape{0, change.count, 0, 0, change.at, 0, 0, 0, change.kind, false};
+    const Run shape{0, change.count, 0, 0, change.at, 0, 0, 0, change.kind, 0, 0};
     history.add({author, std::move(parents), change.kind, shape.position(skip), change.count - skip, letters});
     return Outcome::Added;
 }
@@ -143,7 +145,7 @@ void Document::Parts::show_events_from(Event from) {
     std::vector<Event> known(runs.size() - first + 1, history.size());
     for (std::size_t i = runs.size(); i-- > first;) known[i - first] = std::min(known[i - first + 1], runs[i].known);
 
-    std::optional<Walker> walker;
+    bool ready = false;
     for (std::size_t i = first; i < runs.size(); ++i) {
         const Run& run = runs[i];
         const Event known_later = known[i - first + 1];
@@ -153,19 +155,30 @@ void Document::Parts::show_events_from(Event from) {
         const Event settled = run.saw_everything() ? std::min(known_later, run.end()) : 0;
         if (settled > events.from) {
             show_directly(run, {events.from, settled});
-            walker.reset();
             events.from = settled;
+            ready = false;
         }
         if (events.from == events.to) continue;
 
-        if (!walker) {
+        if (!ready) {
             const Event known_here = run.saw_everything() ? events.from : run.known;
-            const Event base = history.settled_before(events.from, std::min(known_here, known_later));
-            walker.emplace(history, base);
-            if (base < events.from) walker->walk({base, events.from}, nullptr);
+            ready_walker(events.from, std::min(known_here, known_later));
+            ready = true;
         }
-        walker->walk(events, &text);
+        walker->walk_to(events.to, &text);
     }
+
+    // Let go of a walker that nobody has needed for a while.
+    if (walker && history.size() - walker->end() > walker->end() - walker->settled()) walker.reset();
+}
+
+// Gets the walker up to `from`. Carrying on with the one from last time is usually quickest. But if
+// people have caught up with each other since, a new one has less to replay and less to remember.
+void Document::Parts::ready_walker(Event from, Event known) {
+    const Event settled = history.settled_before(from, known);
+    const bool can_carry_on = walker && walker->settled() <= settled && settled < walker->end();
+    if (!can_carry_on || from - settled < (walker->end() - walker->settled()) / 2) walker.emplace(history, settled);
+    walker->walk_to(from, nullptr);
 }
 
 void Document::Parts::show_directly(const Run& run, Range events) {

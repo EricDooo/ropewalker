@@ -174,6 +174,44 @@ void random_editing(unsigned seed) {
     check_text(fresh, people[0].text(), "one change at a time gives the same text, seed " + std::to_string(seed));
 }
 
+// People who type a lot and rarely share. One only watches, and one stays away until the end.
+void rare_syncing(unsigned seed) {
+    std::mt19937 random(seed);
+    const auto pick = [&](std::uint32_t below) { return static_cast<std::uint32_t>(random() % below); };
+    std::vector<Document> people;
+    for (const char* name : {"watcher", "away", "zoe", "bob", "ann", "kim", "lee"}) people.emplace_back(name);
+    people[2].insert(0, "the text everyone starts with");
+    for (Document& person : people) person.merge(people[2].changes_since(person.seen()));
+
+    const auto get_news = [&](Document& person, const Document& from) {
+        check(person.merge(from.changes_since(person.seen())), "nothing left out");
+    };
+    for (int step = 0; step < 400; ++step) {
+        const std::uint32_t who = 1 + pick(6);
+        Document& person = people[who];
+        std::uint32_t at = pick(person.size() + 1);
+        if (pick(4) == 0) {
+            for (std::uint32_t left = std::min(at, 1 + pick(6)); left > 0; --left) person.erase(--at, 1);
+        } else {
+            person.insert(at, std::string(1 + pick(6), static_cast<char>('a' + who)));
+        }
+        if (who > 1 && pick(8) == 0) get_news(person, people[2 + pick(5)]);
+        if (pick(8) == 0) get_news(people[0], people[2 + pick(5)]);
+        if (pick(40) == 0) {  // a moment when almost everyone has everything
+            for (int round = 0; round < 2; ++round)
+                for (int i = 2; i < 7; ++i) get_news(people[i], people[2 + (i - 1) % 5]);
+        }
+    }
+    for (int round = 0; round < 2; ++round)
+        for (Document& a : people)
+            for (const Document& b : people) get_news(a, b);
+
+    Document fresh("new");
+    get_news(fresh, people[0]);
+    for (const Document& person : people)
+        check_text(person, fresh.text(), "everyone ends up the same, seed " + std::to_string(seed));
+}
+
 std::string read(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
@@ -229,6 +267,7 @@ int main(int argc, char** argv) {
     run("bad input", bad_input);
     const unsigned rounds = argc > 1 ? std::stoul(argv[1]) : 200;
     run("random editing", [&] { for (unsigned seed = 0; seed < rounds; ++seed) random_editing(seed); });
+    run("rare syncing", [&] { for (unsigned seed = 0; seed < rounds; ++seed) rare_syncing(seed); });
 
     const std::filesystem::path data = "tests/data";
     if (!std::filesystem::exists(data / "conformance.bin")) {
