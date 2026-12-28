@@ -13,6 +13,7 @@ import pathlib
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 REFERENCE = "https://raw.githubusercontent.com/josephg/eg-walker-reference/HEAD/testdata/"
 TRACES = "https://raw.githubusercontent.com/josephg/editing-traces/HEAD/sequential_traces/"
@@ -35,8 +36,12 @@ def text(s):
     return number(len(data)) + data
 
 
+def sealed(data):
+    return data + zlib.crc32(data).to_bytes(4, "little")
+
+
 class Saved:
-    """Builds a saved document. See src/pack.cpp for the format."""
+    """Builds a saved document. See ropewalk/change.cc for the format."""
 
     def __init__(self):
         self.authors = {}
@@ -66,7 +71,8 @@ class Saved:
     def bytes(self, final):
         data = final.encode()
         names = b"".join(text(name) for name in self.authors)
-        return b"%d\n" % len(data) + data + number(len(self.authors)) + names + bytes(self.body)
+        changes = number(len(self.authors)) + names + bytes(self.body)
+        return b"%d\n" % len(data) + sealed(data) + sealed(changes)
 
 
 def shared_history(history):

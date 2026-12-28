@@ -1,3 +1,5 @@
 build/
 tests/data/
 __pycache__/
+compare/target/
+compare/Cargo.lock
