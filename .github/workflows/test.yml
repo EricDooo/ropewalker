@@ -1,6 +1,6 @@
-# Tests every push on Linux, Windows and macOS. After a push to main that passes,
-# it also times Ropewalk and the other libraries, and adds the results to the
-# page on the benchmarks branch.
+# Tests every push on Linux, Windows and macOS. After a push to main that passes
+# on Linux and Windows, it also times Ropewalk and the other libraries, and adds
+# the results to the page on the benchmarks branch.
 name: Tests
 
 on:
@@ -32,9 +32,7 @@ jobs:
               -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all'
           - name: Windows
             os: windows-latest
-          - name: macOS
-            os: macos-latest
-    steps:
+    steps: &steps
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -43,6 +41,13 @@ jobs:
       - run: cmake -S . -B build ${{ matrix.options }}
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --parallel 4 --output-on-failure
+
+  # On its own, because GitHub sometimes has no Mac free for a long time. The
+  # benchmarks don't wait for this one.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps: *steps
 
   benchmarks:
     name: Benchmarks
