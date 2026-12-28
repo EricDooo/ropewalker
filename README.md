@@ -57,3 +57,7 @@ ctest --test-dir build -C Release
 
 The tests check 1,000 small documents with known answers, seven recorded ones (up to 947,337 edits), and random
 editing by four people at once.
+
+## License
+
+[MIT](LICENSE)
