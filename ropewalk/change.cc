@@ -284,12 +284,9 @@ std::optional<std::vector<Change>> Unpack(std::string_view bytes) {
 
 // A cursor has the same parts as a change that types nothing.
 std::string PackCursor(const Cursor& cursor) {
-  const Change change = {.first = {},
-                         .parents = cursor.parents,
-                         .kind = Kind::kInsert,
-                         .at = cursor.at,
-                         .count = 0,
-                         .text = {}};
+  Change change;
+  change.parents = cursor.parents;
+  change.at = cursor.at;
   return Pack({&change, 1});
 }
 

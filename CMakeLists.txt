@@ -23,6 +23,10 @@ if(PROJECT_IS_TOP_LEVEL)
   else()
     set(warnings -Wall -Wextra -Werror)
   endif()
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # GCC 15 gets this one wrong for structs with strings in them.
+    list(APPEND warnings -Wno-maybe-uninitialized)
+  endif()
   target_compile_options(ropewalk PRIVATE ${warnings})
 
   enable_testing()

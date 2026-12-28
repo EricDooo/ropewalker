@@ -334,6 +334,17 @@ void DamagedBytes(int seed) {
   }
 }
 
+// Returns kim's first edit, made when `latest` was the last one she had seen.
+Change KimDeletes(int at, int count, const EditId& latest) {
+  Change change;
+  change.first.author = "kim";
+  change.parents.push_back(latest);
+  change.kind = Kind::kDelete;
+  change.at = at;
+  change.count = count;
+  return change;
+}
+
 // Two copies with the same name, which is not allowed, make different edits
 // under the same numbers.
 void ReusedNumbers() {
@@ -350,12 +361,7 @@ void ReusedNumbers() {
   Check(bob.Merge(real.ChangesSince()) == MergeResult::kMerged,
         "the same letters again are fine");
 
-  const Change original = {.first = {"kim", 0},
-                           .parents = {{"ann", 3}},
-                           .kind = Kind::kDelete,
-                           .at = 1,
-                           .count = 2,
-                           .text = {}};
+  const Change original = KimDeletes(1, 2, {"ann", 3});
   Check(bob.Merge({&original, 1}) == MergeResult::kMerged,
         "a deletion goes in");
   const auto check = [&](MergeResult expected, const char* what,
@@ -489,12 +495,7 @@ void ImpossibleWaiting() {
   Document ann("ann");
   Document bob("bob");
   ann.Insert(0, "abc");
-  const Change impossible = {.first = {"kim", 0},
-                             .parents = {{"ann", 2}},
-                             .kind = Kind::kDelete,
-                             .at = 1,
-                             .count = 5,
-                             .text = {}};
+  const Change impossible = KimDeletes(1, 5, {"ann", 2});
   Check(bob.Merge({&impossible, 1}) == MergeResult::kWaiting,
         "nobody can know yet that it is impossible");
   Check(bob.Merge(ann.ChangesSince()) == MergeResult::kMerged,
