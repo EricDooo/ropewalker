@@ -23,6 +23,22 @@ ann.Merge(bob.ChangesSince(ann.seen()));
 `Pack` and `Unpack` turn changes into bytes to send. `Save` and `Open` do the same for a whole document.
 How the bytes get from one person to the other is up to you. They can arrive in any order, and more than once.
 
+## Add it to your project
+
+With CMake 3.21 or newer:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(ropewalk
+  GIT_REPOSITORY https://github.com/EricDooo/ropewalker.git
+  GIT_TAG v0.1.0)
+FetchContent_MakeAvailable(ropewalk)
+
+target_link_libraries(your_program PRIVATE ropewalk)
+```
+
+It needs a compiler that knows C++20, such as a recent GCC, Clang or Visual Studio 2022.
+
 ## What else it does
 
 - **Undo:** `Undo` and `Redo` only touch your own edits. What others typed in between stays.
@@ -69,6 +85,8 @@ means two copies are using the same name.
 
 ## Limits
 
+- Until version 1.0, the format of saved files and sent changes can still change. Then a new version can't open old
+  files, and everyone who edits together needs the same version.
 - Plain text only: no lists, no bold.
 - What you can undo, and changes that are still waiting, are not in the saved file.
 - Every open copy needs its own name. `Document` and `Open` make one up, unless you give one yourself. Then make
