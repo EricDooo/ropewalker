@@ -5,6 +5,7 @@
 #include <functional>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,6 +81,38 @@ void Sync(Document& a, Document& b) {
     Check(news && to->Merge(*news) == MergeResult::kMerged,
           "nothing is left out");
   }
+}
+
+void SyncAll(std::span<Document> documents) {
+  for (int round = 0; round < 2; ++round) {
+    for (Document& to : documents) {
+      for (const Document& from : documents) {
+        GetNews(to, from);
+      }
+    }
+  }
+}
+
+// All of them take three bytes.
+std::string Letters::Take(int count) {
+  std::string text;
+  for (; count > 0; --count, ++next_) {
+    text.push_back(static_cast<char>(0xE0 | next_ >> 12));
+    text.push_back(static_cast<char>(0x80 | (next_ >> 6 & 0x3F)));
+    text.push_back(static_cast<char>(0x80 | (next_ & 0x3F)));
+  }
+  return text;
+}
+
+std::vector<std::string> Split(std::string_view text) {
+  std::vector<std::string> letters;
+  for (char byte : text) {
+    if ((byte & 0xC0) != 0x80) {
+      letters.emplace_back();
+    }
+    letters.back().push_back(byte);
+  }
+  return letters;
 }
 
 }  // namespace ropewalk::testing

@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <functional>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "ropewalk/document.h"
 
@@ -36,6 +38,24 @@ void GetNews(Document& to, const Document& from);
 
 // The same, both ways, as bytes.
 void Sync(Document& a, Document& b);
+
+// Makes sure that all of them have everything.
+void SyncAll(std::span<Document> documents);
+
+// Every letter from here is different, so tests can tell where each one went.
+class Letters {
+ public:
+  explicit Letters(int first) : next_(first) {}
+
+  // Returns the next few, as UTF-8.
+  std::string Take(int count);
+
+ private:
+  int next_;
+};
+
+// Returns the letters of a text one by one.
+std::vector<std::string> Split(std::string_view text);
 
 class Random {
  public:

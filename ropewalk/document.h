@@ -15,17 +15,17 @@
 namespace ropewalk {
 
 enum class MergeResult {
-  kMerged,      // Everything is in, or already was.
-  kIncomplete,  // Some changes were left out, because they build on earlier
-                // ones that have not arrived yet.
-  kRefused,  // Some change was impossible, like deleting past the end. None of
-             // them went in, and the document is as it was.
+  kMerged,   // Everything is in, or already was.
+  kWaiting,  // Some changes build on earlier ones that have not arrived yet.
+             // They are kept, and go in by themselves once those do.
+  kRefused,  // Some change was impossible. None of them went in, and the
+             // document is as it was.
 };
 
 // A text that several people can edit at the same time, live or offline.
 //
-//   ropewalk::Document ann("ann");
-//   ropewalk::Document bob("bob");
+//   ropewalk::Document ann;
+//   ropewalk::Document bob;
 //   ann.Insert(0, "Helo");
 //   bob.Merge(ann.ChangesSince(bob.seen()));
 //
@@ -42,10 +42,11 @@ class Document {
   // check that the text and the history in it belong together, so if you don't
   // trust a file, merge its `ChangesSince()` into a new Document instead.
   static std::optional<Document> Open(std::string_view saved,
-                                      std::string_view author);
+                                      std::string_view author = {});
 
-  // Two copies must never use the same author name.
-  explicit Document(std::string_view author);
+  // Two copies must never use the same author name. Leave it out to get one
+  // that nobody else has.
+  explicit Document(std::string_view author = {});
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
   Document(Document&&) noexcept;
@@ -57,8 +58,17 @@ class Document {
   bool Insert(int at, std::string_view text);
   bool Erase(int at, int count);
 
+  // Undo your own edits, or do them again. What others did stays. Both return
+  // false if there is nothing left to undo or redo. Typing or deleting letter
+  // after letter counts as one step, until `EndUndoStep` starts a new one. This
+  // works for everything since the document was made or opened.
+  bool Undo();
+  bool Redo();
+  void EndUndoStep();
+
   std::string text() const;
   int size() const;
+  std::string author() const;
 
   // To share, send `ChangesSince` the other copy's `seen`, in any way that
   // carries bytes, and let it `Merge` them.
@@ -66,7 +76,22 @@ class Document {
   std::vector<Change> ChangesSince(const Seen& seen = {}) const;
   MergeResult Merge(std::span<const Change> changes);
 
-  // Returns the text plus its whole history.
+  // Remembers a place in the text, for this copy or for others. `Find` returns
+  // where it is now: still right after the same letter. It returns nothing if
+  // the place is from edits that this copy does not have.
+  Cursor CursorAt(int at) const;
+  std::optional<int> Find(const Cursor& cursor);
+
+  // Forgets the history that nobody needs any more, which saves memory and
+  // makes saved files smaller. Takes the `seen` of every other copy, and does
+  // nothing if one of them has edits that are not here yet. Copies that were
+  // left out may not be able to merge with this one any more, and then have to
+  // open what it saved. `Remembers` returns whether somebody can still catch up
+  // with `ChangesSince`.
+  void Forget(const std::vector<Seen>& others);
+  bool Remembers(const Seen& seen) const;
+
+  // Returns the text plus the history.
   std::string Save() const;
 
  private:

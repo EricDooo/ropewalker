@@ -8,10 +8,13 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "ropewalk/bytes.h"
 #include "ropewalk/change.h"
 #include "ropewalk/checksum.h"
 #include "ropewalk/document.h"
@@ -235,7 +238,7 @@ void ImpossibleEdits(int seed) {
       if (random.OneIn(2)) {
         CheckMerge(
             other, {edit},
-            HasSeen(other, edit.parents) ? expected : MergeResult::kIncomplete);
+            HasSeen(other, edit.parents) ? expected : MergeResult::kWaiting);
       } else {
         std::vector<Change> news = person.ChangesSince(other.seen());
         news.push_back(edit);
@@ -281,6 +284,9 @@ void DamagedBytes(int seed) {
   Document bob("bob");
   ann.Insert(0, "one two \u00e9\U0001F600 three");
   Sync(ann, bob);
+  if (random.OneIn(2)) {
+    bob.Forget({ann.seen()});
+  }
   for (int i = 0; i < 5; ++i) {
     ann.Erase(random.Below(8), 1 + random.Below(5));
     ann.Insert(random.Below(8), "four \u00e9");
@@ -291,7 +297,15 @@ void DamagedBytes(int seed) {
   const std::string sent = Pack(news);
   const std::string history = Pack(bob.ChangesSince());
   const std::string saved = bob.Save();
-  const std::string front = saved.substr(0, saved.size() - history.size());
+
+  // The file without its checksum: something, the history, and something else.
+  const std::string_view inside = internal::Unseal(saved).value();
+  std::string middle;
+  internal::PutText(history, middle);
+  const size_t place = inside.find(middle);
+  Check(place != std::string_view::npos, "the history is in the file");
+  const std::string front(inside.substr(0, place));
+  const std::string rest(inside.substr(place + middle.size()));
   for (int i = 0; i < 100; ++i) {
     const std::string bad_sent = Damage(random, sent);
     const std::string bad_saved = Damage(random, saved);
@@ -306,19 +320,200 @@ void DamagedBytes(int seed) {
     if (copy && changes && copy->Merge(*changes) == MergeResult::kRefused) {
       Check(copy->Save() == saved, "refused changes leave no trace");
     }
-    std::optional<Document> opened =
-        Document::Open(front + DamageInside(random, history), "bob");
-    if (opened) {
-      opened->Insert(0, "x");
-      opened->Merge(news);
+    std::string bad_history;
+    internal::PutText(DamageInside(random, history), bad_history);
+    for (const std::string& bad_inside :
+         {DamageInside(random, saved),
+          internal::Seal(front + bad_history + rest)}) {
+      std::optional<Document> opened = Document::Open(bad_inside, "bob");
+      if (opened) {
+        opened->Insert(0, "x");
+        opened->Merge(news);
+      }
     }
   }
+}
+
+// Two copies with the same name, which is not allowed, make different edits
+// under the same numbers.
+void ReusedNumbers() {
+  Document real("ann");
+  Document fake("ann");
+  Document bob("bob");
+  real.Insert(0, "abcd");
+  fake.Insert(0, "abxd");
+  GetNews(bob, real);
+  const std::string before = bob.Save();
+  Check(bob.Merge(fake.ChangesSince()) == MergeResult::kRefused,
+        "other letters under the same numbers are refused");
+  Check(bob.Save() == before, "a refused change leaves no trace");
+  Check(bob.Merge(real.ChangesSince()) == MergeResult::kMerged,
+        "the same letters again are fine");
+
+  const Change original = {.first = {"kim", 0},
+                           .parents = {{"ann", 3}},
+                           .kind = Kind::kDelete,
+                           .at = 1,
+                           .count = 2,
+                           .text = {}};
+  Check(bob.Merge({&original, 1}) == MergeResult::kMerged,
+        "a deletion goes in");
+  const auto check = [&](MergeResult expected, const char* what,
+                         const std::function<void(Change&)>& alter) {
+    Change change = original;
+    alter(change);
+    Check(bob.Merge({&change, 1}) == expected, what);
+    change.count += 1;  // Now it has something new as well.
+    if (expected == MergeResult::kRefused) {
+      Check(bob.Merge({&change, 1}) == expected, what);
+    }
+  };
+  check(MergeResult::kMerged, "the same", [](Change&) {});
+  check(MergeResult::kMerged, "part of it", [](Change& c) { c.count = 1; });
+  check(MergeResult::kRefused, "another place", [](Change& c) { c.at = 0; });
+  check(MergeResult::kRefused, "another direction",
+        [](Change& c) { c.kind = Kind::kBackspace; });
+  check(MergeResult::kRefused, "another moment",
+        [](Change& c) { c.parents = {{"ann", 2}}; });
+  check(MergeResult::kRefused, "typing instead", [](Change& c) {
+    c.kind = Kind::kInsert;
+    c.text = "ab";
+  });
+  CheckText(bob, "ad", "nothing else happened");
+}
+
+// A single deleted letter turns into part of a longer deletion, and then all of
+// it is sent again.
+void RepeatedDeletion() {
+  for (const int next : {1, 2}) {  // Backwards or forwards.
+    Document ann("ann");
+    Document bob("bob");
+    ann.Insert(0, "abcde");
+    ann.Erase(2, 1);
+    const std::vector<Change> early = ann.ChangesSince();
+    GetNews(bob, ann);
+    ann.Erase(next, 1);
+    Check(bob.Merge(ann.ChangesSince()) == MergeResult::kMerged,
+          "getting the longer deletion is fine");
+    CheckText(bob, ann.text(), "only the new part is added");
+    Check(ann.Merge(early) == MergeResult::kMerged,
+          "getting the shorter one again is fine too");
+  }
+}
+
+// Changes arrive cut into pieces, in any order and more than once.
+void AnyOrder(int seed) {
+  Random random(seed);
+  std::vector<Document> people;
+  for (const char* name : {"zoe", "bob", "ann"}) {
+    people.emplace_back(name);
+  }
+  for (int step = 0; step < 80; ++step) {
+    Document& person = people[random.Below(3)];
+    const int at = random.Below(person.size() + 1);
+    if (random.OneIn(3)) {
+      person.Erase(at, std::min(person.size() - at, random.Below(4)));
+    } else {
+      person.Insert(at, std::string("abcdef").substr(random.Below(6)));
+    }
+    if (random.OneIn(3)) {
+      GetNews(people[random.Below(3)], person);
+    }
+  }
+  SyncAll(people);
+
+  std::vector<Change> pieces;
+  for (const Change& change : people[0].ChangesSince()) {
+    for (int from = 0; from < change.count;) {
+      const int count = 1 + random.Below(change.count - from);
+      const EditId first = {change.first.author, change.first.seq + from};
+      Change piece = change;
+      piece.first = first;
+      piece.count = count;
+      piece.at = change.kind == Kind::kInsert      ? change.at + from
+                 : change.kind == Kind::kBackspace ? change.at - from
+                                                   : change.at;
+      if (from > 0) {
+        piece.parents = {{first.author, first.seq - 1}};
+      }
+      if (change.kind == Kind::kInsert) {
+        piece.text = change.text.substr(from, count);
+      }
+      from += count;
+      pieces.push_back(piece);
+      if (random.OneIn(5)) {
+        pieces.push_back(piece);
+      }
+    }
+  }
+  for (int i = static_cast<int>(pieces.size()) - 1; i > 0; --i) {
+    std::swap(pieces[i], pieces[random.Below(i + 1)]);
+  }
+
+  Document late("late");
+  MergeResult last = MergeResult::kMerged;
+  for (int from = 0; from < std::ssize(pieces);) {
+    const int left = static_cast<int>(pieces.size()) - from;
+    const int count = std::min(left, 1 + random.Below(4));
+    last = late.Merge(std::span(pieces).subspan(from, count));
+    Check(last != MergeResult::kRefused, "good changes are never refused");
+    from += count;
+  }
+  Check(last == MergeResult::kMerged, "nothing is waiting at the end");
+  CheckText(late, people[0].text(), "the order does not matter");
+  Check(late.seen() == people[0].seen(), "everything is in");
+}
+
+// The same change arrives twice before its turn, once with more in it.
+void LongerWaiting() {
+  Document ann("ann");
+  ann.Insert(0, "[]");
+  const std::vector<Change> start = ann.ChangesSince();
+  const Seen seen = ann.seen();
+  ann.Insert(1, "a");
+  const std::vector<Change> shorter = ann.ChangesSince(seen);
+  ann.Insert(2, "bc");
+  const std::vector<Change> longer = ann.ChangesSince(seen);
+  for (const bool shorter_first : {true, false}) {
+    Document bob("bob");
+    bob.Merge(shorter_first ? shorter : longer);
+    bob.Merge(shorter_first ? longer : shorter);
+    Check(bob.Merge(start) == MergeResult::kMerged, "nothing is missing now");
+    CheckText(bob, "[abc]", "all of it was kept");
+  }
+}
+
+// A change that waits, and then turns out to be impossible, must not get in the
+// way of good ones.
+void ImpossibleWaiting() {
+  Document ann("ann");
+  Document bob("bob");
+  ann.Insert(0, "abc");
+  const Change impossible = {.first = {"kim", 0},
+                             .parents = {{"ann", 2}},
+                             .kind = Kind::kDelete,
+                             .at = 1,
+                             .count = 5,
+                             .text = {}};
+  Check(bob.Merge({&impossible, 1}) == MergeResult::kWaiting,
+        "nobody can know yet that it is impossible");
+  Check(bob.Merge(ann.ChangesSince()) == MergeResult::kMerged,
+        "the good news goes in");
+  CheckText(bob, "abc", "the impossible change does nothing");
+  Check(bob.Merge({&impossible, 1}) == MergeResult::kRefused,
+        "now it can be refused");
+  Check(!bob.seen().contains("kim"), "it leaves no trace");
 }
 
 void RunAll(int rounds) {
   RunTest("own mistakes", OwnMistakes);
   RunTest("cut short", CutShort);
   RunTest("senseless changes", SenselessChanges);
+  RunTest("reused numbers", ReusedNumbers);
+  RunTest("repeated deletion", RepeatedDeletion);
+  RunTest("longer waiting", LongerWaiting);
+  RunTest("impossible waiting", ImpossibleWaiting);
+  RunRounds("any order", rounds, AnyOrder);
   RunRounds("impossible edits", rounds, ImpossibleEdits);
   RunRounds("damaged bytes", rounds, DamagedBytes);
 }

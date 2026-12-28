@@ -6,6 +6,7 @@
 #ifndef ROPEWALK_CHANGE_H_
 #define ROPEWALK_CHANGE_H_
 
+#include <compare>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -29,7 +30,7 @@ struct EditId {
   std::string author;
   int seq = 0;
 
-  friend bool operator==(const EditId&, const EditId&) = default;
+  friend auto operator<=>(const EditId&, const EditId&) = default;
 };
 
 // A stretch of typing or deleting by one author, exactly as it happened.
@@ -40,6 +41,17 @@ struct Change {
   int at = 0;
   int count = 0;
   std::string text;  // Only for kInsert.
+
+  friend bool operator==(const Change&, const Change&) = default;
+};
+
+// A place in the text, as it was for somebody who had just seen these edits.
+// Everyone who has them too can find the place in their own text.
+struct Cursor {
+  std::vector<EditId> parents;  // The latest edits its owner had seen.
+  int at = 0;
+
+  friend bool operator==(const Cursor&, const Cursor&) = default;
 };
 
 // How many edits of each author a copy has. It will stay a map from names to
@@ -51,6 +63,10 @@ std::string Pack(std::span<const Change> changes);
 
 // Turns bytes back into changes. Returns nothing if the bytes are damaged.
 std::optional<std::vector<Change>> Unpack(std::string_view bytes);
+
+// The same for cursors.
+std::string PackCursor(const Cursor& cursor);
+std::optional<Cursor> UnpackCursor(std::string_view bytes);
 
 }  // namespace ropewalk
 

@@ -36,6 +36,15 @@ def text(s):
     return number(len(data)) + data
 
 
+def difference(start, end):
+    return number((end - start) * 2 if end >= start else (start - end) * 2 - 1)
+
+
+def column(data):
+    """The library squeezes these, but it also reads them as they are."""
+    return number(len(data) * 2) + bytes(data)
+
+
 def sealed(data):
     return data + zlib.crc32(data).to_bytes(4, "little")
 
@@ -44,20 +53,42 @@ class Saved:
     """Builds a saved document. See ropewalk/change.cc for the format."""
 
     def __init__(self):
-        self.authors = {}
-        self.body = bytearray()
+        self.authors, self.next_seq = {}, []
+        self.names, self.versions, self.kinds = bytearray(), bytearray(), bytearray()
+        self.places, self.counts, self.letters = bytearray(), bytearray(), bytearray()
+        self.last_author, self.next_at = None, 0
 
     def author(self, name):
-        return number(self.authors.setdefault(name, len(self.authors)))
+        """Writes down who it is, and returns their number."""
+        if name not in self.authors:
+            self.authors[name] = len(self.authors)
+            self.next_seq.append(0)
+            self.names += text(name)
+        self.versions += number(self.authors[name])
+        return self.authors[name]
 
     def add(self, author, seq, parents, kind, at, count, letters):
-        own_previous = parents == [(author, seq - 1)]
-        self.body += number((0 if own_previous else len(parents) + 1) * 3 + kind)
-        self.body += self.author(author) + number(seq)
-        if not own_previous:
+        head = kind
+        if author != self.last_author:
+            head += 4
+            self.author(author)
+        me = self.authors[author]
+        if seq != self.next_seq[me]:
+            head += 8
+            self.versions += difference(self.next_seq[me], seq)
+        if parents != [(author, seq - 1)]:
+            head += 16
+            self.versions += number(len(parents))
             for name, parent in parents:
-                self.body += self.author(name) + number(parent)
-        self.body += number(at) + (text(letters) if kind == INSERT else number(count))
+                other = self.author(name)
+                self.versions += difference(self.next_seq[other], parent)
+        self.kinds += number(head)
+        self.places += difference(self.next_at, at)
+        self.counts += number(len(letters.encode()) if kind == INSERT else count)
+        if kind == INSERT:
+            self.letters += letters.encode()
+        self.last_author, self.next_seq[me] = author, seq + count
+        self.next_at = at + count if kind == INSERT else at
 
     def edit(self, author, seq, parents, at, deleted, typed):
         """One [position, letters deleted, letters typed] step. Returns the next seq and parents."""
@@ -69,10 +100,10 @@ class Saved:
         return seq, parents
 
     def bytes(self, final):
-        data = final.encode()
-        names = b"".join(text(name) for name in self.authors)
-        changes = number(len(self.authors)) + names + bytes(self.body)
-        return b"%d\n" % len(data) + sealed(data) + sealed(changes)
+        columns = self.names, self.versions, self.kinds, self.places, self.counts, self.letters
+        changes = sealed(b"\1" + b"".join(map(column, columns)))
+        nothing_forgotten = number(0) + number(0)
+        return sealed(nothing_forgotten + number(len(changes)) + changes + column(final.encode()))
 
 
 def shared_history(history):

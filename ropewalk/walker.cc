@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -64,6 +65,15 @@ bool Walker::WalkTo(Event to, std::vector<TextEdit>* edits) {
     end_ = part.to;
   }
   return true;
+}
+
+std::optional<int> Walker::Find(std::span<const Event> version, int at) {
+  GoTo(version);
+  version_.assign(version.begin(), version.end());
+  if (at < 0 || at > pieces_.seen() - imagined_) {
+    return std::nullopt;
+  }
+  return pieces_.FindAfter(at).shown;
 }
 
 void Walker::GoTo(std::span<const Event> version) {

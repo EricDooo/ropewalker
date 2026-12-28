@@ -2,11 +2,11 @@
 
 #include "ropewalk/change.h"
 
-#include <algorithm>
-#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,161 +14,259 @@
 #include <utility>
 #include <vector>
 
+#include "ropewalk/bytes.h"
 #include "ropewalk/checksum.h"
+#include "ropewalk/squeeze.h"
 #include "ropewalk/utf8.h"
 
 namespace ropewalk {
 namespace {
 
-// Each change starts with its kind and its number of parents. This stands for
-// the most common case, where the only parent is the author's previous edit.
-constexpr int kOwnPrevious = 0;
-constexpr int kKinds = 3;
+using internal::PutDifference;
+using internal::PutNumber;
+using internal::PutText;
+using internal::Reader;
 
-// Small numbers take one byte, bigger ones up to five.
-void PutNumber(int number, std::string& out) {
-  uint32_t bits = static_cast<uint32_t>(number);
-  for (; bits >= 0x80; bits >>= 7) {
-    out.push_back(static_cast<char>(bits | 0x80));
-  }
-  out.push_back(static_cast<char>(bits));
-}
+// Goes first, so a later version can tell the difference.
+constexpr char kFormat = 1;
 
-void PutText(std::string_view text, std::string& out) {
-  PutNumber(static_cast<int>(text.size()), out);
-  out += text;
-}
+// Most changes are what you would expect after the one before: the same author
+// types on, somewhere near the last spot. So only the surprises are written
+// down. A change starts with its kind, plus these.
+constexpr int kKind = 3;           // The bits that hold the kind.
+constexpr int kOtherAuthor = 4;    // Not the author of the change before.
+constexpr int kOtherNumber = 8;    // Some of their edits are not in here.
+constexpr int kOtherParents = 16;  // Not just their own previous edit.
+constexpr int kHeads = 32;
 
-// Reads bytes from front to back. Once something is wrong, `ok` stays false and
-// everything it reads is 0 or empty.
-class Reader {
+// What the writer and the reader both know about the changes so far.
+class Known {
  public:
-  explicit Reader(std::string_view bytes) : bytes_(bytes) {}
-
-  int Number() {
-    uint64_t number = 0;
-    for (int shift = 0; shift < 35 && !bytes_.empty(); shift += 7) {
-      const uint8_t byte = static_cast<uint8_t>(bytes_.front());
-      bytes_.remove_prefix(1);
-      number |= uint64_t{byte & 0x7Fu} << shift;
-      if (byte >= 0x80) {
-        continue;
-      }
-      if (number > std::numeric_limits<int>::max()) {
-        break;
-      }
-      return static_cast<int>(number);
-    }
-    Fail();
-    return 0;
+  // Returns the author's number, or the first free one if they are new.
+  int NumberOf(std::string_view author) const {
+    const auto place = numbers_.find(author);
+    return place == numbers_.end() ? author_count() : place->second;
+  }
+  void AddAuthor(std::string_view name) {
+    numbers_.emplace(name, author_count());
+    authors_.push_back({.name = std::string(name)});
   }
 
-  std::string_view Text() {
-    const size_t size = static_cast<size_t>(Number());
-    if (size > bytes_.size()) {
-      Fail();
-    }
-    if (!ok_) {
-      return {};
-    }
-    const std::string_view text = bytes_.substr(0, size);
-    bytes_.remove_prefix(size);
-    return text;
-  }
+  int author_count() const { return static_cast<int>(authors_.size()); }
+  const std::string& name(int author) const { return authors_[author].name; }
+  int next_seq(int author) const { return authors_[author].next_seq; }
+  int last_author() const { return last_author_; }
+  int next_at() const { return next_at_; }
 
-  void Fail() {
-    ok_ = false;
-    bytes_ = {};
+  void Follow(int author, const Change& change) {
+    last_author_ = author;
+    authors_[author].next_seq = Add(change.first.seq, change.count);
+    next_at_ = change.kind == Kind::kInsert ? Add(change.at, change.count)
+               : change.kind == Kind::kDelete
+                   ? change.at
+                   : Add(change.at, 1 - change.count);
   }
-
-  bool ok() const { return ok_; }
-  bool done() const { return bytes_.empty(); }
 
  private:
-  std::string_view bytes_;
-  bool ok_ = true;
+  struct Author {
+    std::string name;
+    int next_seq = 0;
+  };
+
+  // Damaged or senseless changes can go too far. Any number is fine for those,
+  // as long as the writer and the reader agree.
+  static int Add(int a, int b) {
+    const int64_t sum = int64_t{a} + b;
+    return sum < 0 || sum > std::numeric_limits<int>::max()
+               ? 0
+               : static_cast<int>(sum);
+  }
+
+  std::vector<Author> authors_;
+  std::map<std::string, int, std::less<>> numbers_;
+  int last_author_ = -1;
+  int next_at_ = 0;
 };
 
-std::string ReadAuthor(const std::vector<std::string>& authors, Reader& in) {
-  const int number = in.Number();
-  if (number < std::ssize(authors)) {
-    return authors[number];
-  }
-  in.Fail();
-  return {};
+bool FollowsItself(const Change& change) {
+  return change.parents.size() == 1 &&
+         change.parents[0] == EditId{change.first.author, change.first.seq - 1};
 }
 
-Change ReadChange(const std::vector<std::string>& authors, Reader& in) {
-  Change change;
-  const int head = in.Number();
-  const int parents = head / kKinds;
-  change.kind = static_cast<Kind>(head % kKinds);
-  change.first.author = ReadAuthor(authors, in);
-  change.first.seq = in.Number();
-  if (parents == kOwnPrevious) {
-    if (change.first.seq == 0) {
+// Numbers that mean the same kind of thing are kept together, since those look
+// alike and squeeze well.
+class Writer {
+ public:
+  void Put(const Change& change);
+  std::string Finish() const;
+
+ private:
+  int PutAuthor(std::string_view name);
+
+  Known known_;
+  std::string names_;
+  std::string versions_;  // Everything about who made it after what.
+  std::string kinds_;
+  std::string places_;
+  std::string counts_;
+  std::string letters_;
+};
+
+void Writer::Put(const Change& change) {
+  const auto& [first, parents, kind, at, count, text] = change;
+  int head = static_cast<int>(kind);
+  const int last_author = known_.last_author();
+  int author = known_.NumberOf(first.author);
+  if (author != last_author) {
+    head += kOtherAuthor;
+    author = PutAuthor(first.author);
+  }
+  if (first.seq != known_.next_seq(author)) {
+    head += kOtherNumber;
+    PutDifference(known_.next_seq(author), first.seq, versions_);
+  }
+  if (!FollowsItself(change)) {
+    head += kOtherParents;
+    PutNumber(static_cast<uint32_t>(parents.size()), versions_);
+    for (const EditId& parent : parents) {
+      const int other = PutAuthor(parent.author);
+      PutDifference(known_.next_seq(other), parent.seq, versions_);
+    }
+  }
+  PutNumber(static_cast<uint32_t>(head), kinds_);
+  PutDifference(known_.next_at(), at, places_);
+  PutNumber(
+      static_cast<uint32_t>(kind == Kind::kInsert ? std::ssize(text) : count),
+      counts_);
+  letters_ += text;
+  known_.Follow(author, change);
+}
+
+int Writer::PutAuthor(std::string_view name) {
+  const int number = known_.NumberOf(name);
+  PutNumber(static_cast<uint32_t>(number), versions_);
+  if (number == known_.author_count()) {
+    known_.AddAuthor(name);
+    PutText(name, names_);
+  }
+  return number;
+}
+
+std::string Writer::Finish() const {
+  std::string out(1, kFormat);
+  for (const std::string* column :
+       {&names_, &versions_, &kinds_, &places_, &counts_, &letters_}) {
+    internal::PutSqueezed(*column, {}, out);
+  }
+  return internal::Seal(out);
+}
+
+// One of the Writer's columns.
+struct Column {
+  explicit Column(Reader& from)
+      : bytes(internal::ReadSqueezed({}, from)), in(bytes) {}
+  Column(const Column&) = delete;
+  Column& operator=(const Column&) = delete;
+
+  std::string bytes;
+  Reader in;
+};
+
+// Reads what a Writer wrote, without its checksum. Once something is wrong,
+// `ok` stays false.
+class ChangeReader {
+ public:
+  explicit ChangeReader(std::string_view bytes) : in_(SkipFormat(bytes)) {}
+
+  Change Take();
+  bool ok() const;
+  bool done() const { return kinds_.in.done(); }
+
+ private:
+  static Reader SkipFormat(std::string_view bytes) {
+    Reader in(bytes);
+    if (in.Bytes(1) != std::string_view(&kFormat, 1)) {
       in.Fail();
     }
+    return in;
+  }
+
+  // Returns -1, and fails, if there is no such author.
+  int TakeAuthor();
+
+  Known known_;
+  Reader in_;
+  Column names_{in_};
+  Column versions_{in_};
+  Column kinds_{in_};
+  Column places_{in_};
+  Column counts_{in_};
+  Column letters_{in_};
+};
+
+Change ChangeReader::Take() {
+  const int head = kinds_.in.Number();
+  const int author =
+      (head & kOtherAuthor) != 0 ? TakeAuthor() : known_.last_author();
+  if (author < 0 || head >= kHeads) {
+    kinds_.in.Fail();
+    return {};
+  }
+
+  Reader& versions = versions_.in;
+  Change change = {.first = {known_.name(author), known_.next_seq(author)},
+                   .parents = {},
+                   .kind = static_cast<Kind>(head & kKind),
+                   .at = places_.in.Difference(known_.next_at()),
+                   .count = counts_.in.Number(),
+                   .text = {}};
+  if ((head & kOtherNumber) != 0) {
+    change.first.seq = versions.Difference(change.first.seq);
+  }
+  if ((head & kOtherParents) == 0) {
     change.parents.push_back({change.first.author, change.first.seq - 1});
-  }
-  for (int left = parents; left > 1 && in.ok(); --left) {
-    std::string author = ReadAuthor(authors, in);
-    change.parents.push_back({std::move(author), in.Number()});
-  }
-  change.at = in.Number();
-  if (change.kind == Kind::kInsert) {
-    change.text = in.Text();
-    change.count = static_cast<int>(internal::CountLetters(change.text));
   } else {
-    change.count = in.Number();
+    for (int left = versions.Number(); left > 0 && versions.ok(); --left) {
+      const int other = TakeAuthor();
+      if (other >= 0) {
+        change.parents.push_back(
+            {known_.name(other), versions.Difference(known_.next_seq(other))});
+      }
+    }
   }
+  if (change.kind == Kind::kInsert) {
+    change.text = letters_.in.Bytes(static_cast<uint32_t>(change.count));
+    change.count = static_cast<int>(internal::CountLetters(change.text));
+  }
+  known_.Follow(author, change);
   return change;
+}
+
+int ChangeReader::TakeAuthor() {
+  const int number = versions_.in.Number();
+  if (number == known_.author_count() && versions_.in.ok()) {
+    known_.AddAuthor(names_.in.Text());
+  }
+  if (number < known_.author_count()) {
+    return number;
+  }
+  versions_.in.Fail();
+  return -1;
+}
+
+bool ChangeReader::ok() const {
+  return in_.ok() && names_.in.ok() && versions_.in.ok() && kinds_.in.ok() &&
+         places_.in.ok() && counts_.in.ok() && letters_.in.ok();
 }
 
 }  // namespace
 
 std::string Pack(std::span<const Change> changes) {
-  std::vector<std::string_view> authors;
-  std::string body;
-  const auto put_author = [&](std::string_view name) {
-    const auto place = std::ranges::find(authors, name);
-    PutNumber(static_cast<int>(place - authors.begin()), body);
-    if (place == authors.end()) {
-      authors.push_back(name);
-    }
-  };
-
+  Writer writer;
   for (const Change& change : changes) {
-    const EditId& first = change.first;
-    const bool own_previous = change.parents.size() == 1 &&
-                              change.parents[0].author == first.author &&
-                              change.parents[0].seq == first.seq - 1;
-    const int parents = own_previous
-                            ? kOwnPrevious
-                            : static_cast<int>(change.parents.size()) + 1;
-    PutNumber(parents * kKinds + static_cast<int>(change.kind), body);
-    put_author(first.author);
-    PutNumber(first.seq, body);
-    if (!own_previous) {
-      for (const EditId& parent : change.parents) {
-        put_author(parent.author);
-        PutNumber(parent.seq, body);
-      }
-    }
-    PutNumber(change.at, body);
-    if (change.kind == Kind::kInsert) {
-      PutText(change.text, body);
-    } else {
-      PutNumber(change.count, body);
-    }
+    writer.Put(change);
   }
-
-  std::string out;
-  PutNumber(static_cast<int>(authors.size()), out);
-  for (std::string_view author : authors) {
-    PutText(author, out);
-  }
-  return internal::Seal(out + body);
+  return writer.Finish();
 }
 
 std::optional<std::vector<Change>> Unpack(std::string_view bytes) {
@@ -176,19 +274,31 @@ std::optional<std::vector<Change>> Unpack(std::string_view bytes) {
   if (!unsealed) {
     return std::nullopt;
   }
-  Reader in(*unsealed);
-  std::vector<std::string> authors;
-  for (int left = in.Number(); left > 0 && in.ok(); --left) {
-    authors.emplace_back(in.Text());
-  }
+  ChangeReader reader(*unsealed);
   std::vector<Change> changes;
-  while (!in.done()) {
-    changes.push_back(ReadChange(authors, in));
+  while (reader.ok() && !reader.done()) {
+    changes.push_back(reader.Take());
   }
-  if (!in.ok()) {
+  return reader.ok() ? std::optional(std::move(changes)) : std::nullopt;
+}
+
+// A cursor has the same parts as a change that types nothing.
+std::string PackCursor(const Cursor& cursor) {
+  const Change change = {.first = {},
+                         .parents = cursor.parents,
+                         .kind = Kind::kInsert,
+                         .at = cursor.at,
+                         .count = 0,
+                         .text = {}};
+  return Pack({&change, 1});
+}
+
+std::optional<Cursor> UnpackCursor(std::string_view bytes) {
+  std::optional<std::vector<Change>> changes = Unpack(bytes);
+  if (!changes || changes->size() != 1 || changes->front().count != 0) {
     return std::nullopt;
   }
-  return changes;
+  return Cursor{std::move(changes->front().parents), changes->front().at};
 }
 
 }  // namespace ropewalk

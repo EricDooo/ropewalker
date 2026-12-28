@@ -191,6 +191,12 @@ fn main() {
     let paper = ropewalk::Ropewalk::open(&saved);
     let (keys, text) = (ropewalk::key_presses(&paper), paper.text());
 
+    // An idle computer needs a moment to get up to speed. That should not count against whoever goes first.
+    let start = Instant::now();
+    while start.elapsed().as_secs() < 3 {
+        drop(write_paper::<ropewalk::Ropewalk>(&keys));
+    }
+
     macro_rules! table {
         ($($library:ty),*) => {{
             let columns = [$((<$library>::NAME, measure::<$library>(&keys, &text))),*];

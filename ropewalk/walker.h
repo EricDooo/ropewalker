@@ -3,6 +3,7 @@
 #ifndef ROPEWALK_WALKER_H_
 #define ROPEWALK_WALKER_H_
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -37,6 +38,10 @@ class Walker {
   // there can't be that many.
   bool SetSize(int size);
   int size() const { return pieces_.shown() - imagined_; }
+
+  // Returns where a place in the text of somebody who had seen `version` is in
+  // the merged text. Returns nothing if their text was not that long.
+  std::optional<int> Find(std::span<const Event> version, int at);
 
   int settled() const { return settled_; }
   Event end() const { return end_; }  // It has replayed everything before this.

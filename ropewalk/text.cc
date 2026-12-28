@@ -35,6 +35,12 @@ int Text::FindBlock(int& at) const {
   return block;
 }
 
+std::string_view Text::PartOf(const Block& block, int at, int count) {
+  const size_t from = FindByte(block.bytes, block.letters, at);
+  const size_t to = FindByte(block.bytes, block.letters, at + count);
+  return std::string_view(block.bytes).substr(from, to - from);
+}
+
 bool Text::Insert(int at, std::string_view added) {
   if (at < 0 || at > size_) {
     return false;
@@ -58,9 +64,9 @@ bool Text::Erase(int at, int count) {
   while (count > 0) {
     Block& here = blocks_[block];
     const int taken = std::min(count, here.letters - at);
-    const size_t from = FindByte(here.bytes, here.letters, at);
-    const size_t to = FindByte(here.bytes, here.letters, at + taken);
-    here.bytes.erase(from, to - from);
+    const std::string_view part = PartOf(here, at, taken);
+    here.bytes.erase(static_cast<size_t>(part.data() - here.bytes.data()),
+                     part.size());
     here.letters -= taken;
     count -= taken;
     if (count > 0) {
@@ -107,6 +113,20 @@ void Text::JoinIfSmall(int block) {
     before.letters += here.letters;
     blocks_.erase(blocks_.begin() + block);
   }
+}
+
+std::string Text::Part(int at, int count) const {
+  if (at < 0 || count <= 0 || at > size_ - count) {
+    return {};
+  }
+  std::string part;
+  for (int block = FindBlock(at); count > 0; ++block, at = 0) {
+    const Block& here = blocks_[block];
+    const int taken = std::min(count, here.letters - at);
+    part += PartOf(here, at, taken);
+    count -= taken;
+  }
+  return part;
 }
 
 std::string Text::ToString() const {

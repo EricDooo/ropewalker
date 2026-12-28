@@ -6,8 +6,8 @@ It is a small C++20 library with no dependencies.
 ```cpp
 #include "ropewalk/document.h"
 
-ropewalk::Document ann("ann");
-ropewalk::Document bob("bob");
+ropewalk::Document ann;
+ropewalk::Document bob;
 
 ann.Insert(0, "Helo");
 bob.Merge(ann.ChangesSince(bob.seen()));
@@ -21,7 +21,15 @@ ann.Merge(bob.ChangesSince(ann.seen()));
 ```
 
 `Pack` and `Unpack` turn changes into bytes to send. `Save` and `Open` do the same for a whole document.
-How the bytes get from one person to the other is up to you.
+How the bytes get from one person to the other is up to you. They can arrive in any order, and more than once.
+
+## What else it does
+
+- **Undo:** `Undo` and `Redo` only touch your own edits. What others typed in between stays.
+- **Cursors:** `CursorAt` remembers a place in the text, and `Find` says where it is now, however much was typed
+  around it. `PackCursor` turns it into bytes, so others can see where you are.
+- **Forgetting:** the history grows forever, unless you call `Forget` with what every other copy has seen. It then
+  drops the part that nobody needs any more.
 
 ## How it works
 
@@ -32,17 +40,18 @@ each person meant. It remembers that work for the next merge, and forgets it onc
 
 | File in `ropewalk/` | What it does |
 |---|---|
-| `document` | the public functions, and deciding which edits need the extra work |
+| `document` | the public functions |
 | `change` | what people send each other, and turning it into bytes and back |
+| `merger` | taking in changes, and deciding which ones need the extra work |
 | `walker` | the algorithm: replaying edits that overlap |
 | `pieces` | the letters around an overlap, including deleted ones |
-| `history` | every edit ever made, and who had seen what |
+| `history` | every edit, and who had seen what |
+| `undo` | undoing your own edits while others keep typing |
 | `text` | the text itself |
 | `utf8` | counting and checking letters |
+| `bytes` | writing and reading numbers and texts |
+| `squeeze` | making those bytes smaller |
 | `checksum` | noticing damaged bytes |
-
-The code follows the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html). It throws no
-exceptions of its own: functions that can fail say so in what they return.
 
 ## Bad edits
 
@@ -52,12 +61,20 @@ Everything that gets sent or saved carries a checksum, so `Unpack` and `Open` no
 returns `MergeResult::kRefused` and leaves the document exactly as it was. Everyone refuses the same edits, so
 their copies still end up the same.
 
+A change that builds on one that has not arrived yet is not a bad edit. `Merge` keeps it, returns
+`MergeResult::kWaiting`, and puts it in by itself once the missing one is there.
+
+`Merge` also refuses a change that has the same author and number as an earlier one, but says something else. That
+means two copies are using the same name.
+
 ## Limits
 
-- Plain text only. There is no undo, and no markers for cursors or comments.
-- The full history is kept forever.
-- Every copy needs its own name. Two copies with the same name will break each other. Nothing stops somebody from
-  using another person's name, so check who sent a change before merging it.
+- Plain text only: no lists, no bold.
+- What you can undo, and changes that are still waiting, are not in the saved file.
+- Every open copy needs its own name. `Document` and `Open` make one up, unless you give one yourself. Then make
+  sure that no two copies ever use the same one. They would end up different, and `Merge` can't always notice.
+- Nothing stops somebody from using another person's name, so check who sent a change before merging it.
+- After `Forget`, a copy that you left out may not be able to catch up. It then has to open a saved file.
 - `Open` does not check that a saved text and its history belong together. If you don't trust a file, merge its
   `ChangesSince()` into a new document instead.
 
@@ -71,7 +88,9 @@ ctest --test-dir build -C Release
 ```
 
 The tests check 1,000 small documents with known answers, seven recorded ones (up to 947,337 edits), random
-editing by groups who share often or rarely, and thousands of impossible or damaged edits.
+editing by groups who share often or rarely, and thousands of impossible or damaged edits. GitHub runs them after
+every push on Linux, Windows and macOS, once more with memory checks, and puts new times on the
+[benchmarks page](https://github.com/EricDooo/ropewalker/blob/benchmarks/README.md).
 
 ## Speed
 
@@ -79,17 +98,17 @@ The same edits, run through Ropewalk and four well-known libraries written in Ru
 
 | | Ropewalk | diamond-types | Loro | Yrs (Yjs) | Automerge |
 |---|---|---|---|---|---|
-| Typing a whole research paper, 259,778 edits | 18 ms | 6 ms | 58 ms | 4,605 ms | 1,978 ms |
-| Opening that paper again | 5.2 ms | 1.9 ms | 0.3 ms | 3.9 ms | 128.7 ms |
-| Size of the saved paper | 379 KB | 106 KB | 249 KB | 223 KB | 129 KB |
-| Two people typing at once, per letter sent | 0.0021 ms | 0.0257 ms | 0.0200 ms | 0.0040 ms | 1.1794 ms |
-| 8 people who share every 50 edits, per merge | 0.18 ms | 4.55 ms | 10.41 ms | 0.11 ms | 6.83 ms |
-| Merging all of those 50,000 edits into an empty copy | 15 ms | 11 ms | 38 ms | 4 ms | 82 ms |
+| Typing a whole research paper, 259,778 edits | 20 ms | 5 ms | 53 ms | 4,227 ms | 1,765 ms |
+| Opening that paper again | 4.4 ms | 1.3 ms | 0.2 ms | 3.3 ms | 109.4 ms |
+| Size of the saved paper | 80 KB | 106 KB | 249 KB | 223 KB | 129 KB |
+| Two people typing at once, per letter sent | 0.0025 ms | 0.0227 ms | 0.0168 ms | 0.0036 ms | 1.0303 ms |
+| 8 people who share every 50 edits, per merge | 0.17 ms | 3.95 ms | 8.47 ms | 0.07 ms | 5.88 ms |
+| Merging all of those 50,000 edits into an empty copy | 13 ms | 10 ms | 28 ms | 3 ms | 57 ms |
 
 - Measured on one Windows PC with diamond-types (commit 89ae3a0), Loro 1.21.3, Yrs 0.28.2 and Automerge 0.13.0.
 - Every key press is its own edit, the way an editor would do it.
 - Loro, Yrs and Automerge do more than plain text, such as lists, maps and rich text.
-- The files don't all hold the same. Yrs forgets deleted letters, and the others pack their files smaller.
+- The files don't all hold the same. Yrs forgets deleted letters.
 
 To run it yourself, you need Rust and the test data from above:
 
@@ -99,7 +118,7 @@ cargo run --release
 ```
 
 `speed`, which is built together with the tests, times Ropewalk alone. Run it from this folder. It also merges a
-real Git history with many authors, 348,819 edits, which took 42 ms with g++ 16.2.
+real Git history with many authors, 348,819 edits, which took 27 ms with g++ 16.2.
 
 ## License
 

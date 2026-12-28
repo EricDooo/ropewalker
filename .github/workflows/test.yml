@@ -1,0 +1,69 @@
+# Tests every push on Linux, Windows and macOS. After a push to main that passes,
+# it also times Ropewalk and the other libraries, and adds the results to the
+# page on the benchmarks branch.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux with GCC
+            os: ubuntu-latest
+          - name: Linux with Clang
+            os: ubuntu-latest
+            options: -DCMAKE_CXX_COMPILER=clang++
+          - name: Linux with memory checks
+            os: ubuntu-latest
+            options: >-
+              -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo
+              -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all'
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: 3.x
+      - run: python tests/get_test_data.py
+      - run: cmake -S . -B build ${{ matrix.options }}
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --parallel 4 --output-on-failure
+
+  benchmarks:
+    name: Benchmarks
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: benchmarks
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: 3.x
+      - run: python tests/get_test_data.py
+      - name: Time Ropewalk alone
+        run: |
+          cmake -S . -B build
+          cmake --build build --parallel 4 --target speed
+          build/speed > speed.txt
+      - name: Time all the libraries
+        run: cargo run --release --manifest-path compare/Cargo.toml > table.txt
+      - name: Add the results to the page
+        run: bash compare/publish.sh table.txt speed.txt

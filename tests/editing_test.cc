@@ -111,13 +111,28 @@ void MissingChanges() {
   const Seen seen = ann.seen();
   ann.Insert(6, "second");
   const std::vector<Change> second = ann.ChangesSince(seen);
-  Check(bob.Merge(second) == MergeResult::kIncomplete,
-        "a change that comes too early is left out");
-  CheckText(bob, "", "a change that comes too early changes nothing");
+  Check(bob.Merge(second) == MergeResult::kWaiting,
+        "a change that comes too early has to wait");
+  CheckText(bob, "", "a change that waits does nothing yet");
+  Check(bob.seen().empty(), "it does not count as seen, so it gets sent again");
   Check(bob.Merge(first) == MergeResult::kMerged, "the first change goes in");
-  Check(bob.Merge(second) == MergeResult::kMerged, "so the second can too");
+  CheckText(bob, "first second", "so the second one does too");
   Check(bob.Merge(second) == MergeResult::kMerged, "getting it twice is fine");
-  CheckText(bob, "first second", "both changes are in");
+  CheckText(bob, "first second", "it still only counts once");
+}
+
+void MadeUpNames() {
+  Document ann;
+  Document bob;
+  Check(ann.author() != bob.author() && !ann.author().empty(),
+        "everyone gets a name of their own");
+  ann.Insert(0, "ab");
+  bob.Insert(0, "cd");
+  Sync(ann, bob);
+  Check(ann.size() == 4 && ann.text() == bob.text(), "both copies agree");
+  std::optional<Document> opened = Document::Open(ann.Save());
+  Check(opened && opened->author() != ann.author(),
+        "an opened copy gets a new name");
 }
 
 // Several people type, delete, save and swap changes at random. All copies must
@@ -240,6 +255,7 @@ void RunAll(int rounds) {
   RunRounds("half-seen backspacing", 5,
             [](int seen) { HalfSeenDeletes(Kind::kBackspace, seen); });
   RunTest("missing changes", MissingChanges);
+  RunTest("made-up names", MadeUpNames);
   RunRounds("random editing", rounds, RandomEditing);
   RunRounds("rare syncing", rounds, RareSyncing);
 }

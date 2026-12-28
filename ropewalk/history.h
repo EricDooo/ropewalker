@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -74,8 +76,16 @@ struct NewRun {
   std::string_view text;
 };
 
+// Edits that are not in the history any more, because everyone had them.
+struct Forgotten {
+  Seen edits;                  // How many there were by each author.
+  std::vector<EditId> latest;  // The ones that nobody had built on yet.
+};
+
 // Every edit ever made, in the order this copy learned about them. Nothing here
-// is ever rewritten, but the newest edits can be forgotten again.
+// is ever rewritten, but the newest edits can be taken back, and the oldest can
+// be forgotten. That does not change the numbers of the others. The last event
+// before `start` stands for everything that is forgotten.
 class History {
  public:
   // The state at some moment, to go back to.
@@ -95,9 +105,16 @@ class History {
   }
   int author_count() const { return static_cast<int>(authors_.size()); }
   int edits_by(int author) const { return authors_[author].edits; }
-  Event EventOf(int author, int seq) const;
 
-  // Returns the author's runs from the one holding edit `from_seq` on.
+  // Between an edit's number here and its name for everyone. All forgotten
+  // edits have the same number.
+  bool Has(const EditId& edit) const;
+  Event EventOf(const EditId& edit) const;
+  std::vector<Event> EventsOf(std::span<const EditId> edits) const;
+  std::vector<EditId> IdsOf(std::span<const Event> events) const;
+
+  // Returns the author's runs from the one holding edit `from_seq` on, as far
+  // as they are still here.
   std::span<const int> RunsBy(int author, int from_seq) const;
 
   // Decides the order of letters typed at the same spot. It only looks at names
@@ -111,8 +128,21 @@ class History {
   Mark TakeMark() const;
   void GoBackTo(const Mark& mark);
 
-  int size() const { return runs_.empty() ? 0 : runs_.back().end(); }
+  // Forgets every event that no copy will ever need again. Takes what each of
+  // the others has seen.
+  void Forget(const std::vector<Seen>& others);
+  void StartAfter(const Forgotten& forgotten);
+  Forgotten forgotten() const;
+
+  // Returns whether somebody had seen everything that is forgotten here, if
+  // these were the latest edits they had seen.
+  bool KnowsForgotten(std::span<const EditId> latest) const;
+
+  int size() const { return runs_.empty() ? start_ : runs_.back().end(); }
   const std::vector<Run>& runs() const { return runs_; }
+
+  // Everything that was ever typed, one run after another.
+  const std::string& letters() const { return inserted_; }
 
   // The events nobody has built on yet.
   const std::vector<Event>& heads() const { return heads_; }
@@ -126,6 +156,11 @@ class History {
   // had all seen the first `known`.
   int SettledBefore(Event start, int known) const;
 
+  // Returns how many of the first events somebody had seen if these were the
+  // last ones they knew. It can say too few, which only makes merging look back
+  // further than it has to.
+  int KnownTo(std::span<const Event> version) const;
+
   // Adds the events known to only one of two versions to `only_a` and `only_b`.
   // A version is the last events somebody had seen. Both know everything before
   // `settled`.
@@ -136,22 +171,33 @@ class History {
   struct Author {
     std::string name;
     int edits = 0;
+    int forgotten = 0;
     std::vector<int> runs;
   };
 
   // Grows the last run if the new one simply carries on from it.
   bool ExtendLast(const NewRun& added);
 
-  // Returns how many of the first events somebody had seen if these were the
-  // last ones they knew. It can say too few, which only makes merging look back
-  // further than it has to.
-  int KnownTo(std::vector<Event> version) const;
+  // Returns how many of the first events can be forgotten.
+  int CountForgettable(const std::vector<Seen>& others) const;
+
+  // Replaces forgotten events by the single one that stands for all of them.
+  std::vector<Event> JoinForgotten(std::span<const Event> events) const;
+
+  // Returns the events before `end` that no other event before it builds on.
+  std::vector<Event> LatestBefore(Event end) const;
+
+  // Cuts off the first part of a run, so it starts with `event`.
+  void CutStart(Run& run, Event event);
 
   std::vector<Run> runs_;
   std::vector<Author> authors_;
+  std::map<std::string, int, std::less<>> numbers_;  // Of the authors.
   std::vector<Event> heads_;
   std::vector<Event> shared_parents_;
   std::string inserted_;
+  int start_ = 0;
+  std::vector<EditId> latest_forgotten_;
 };
 
 // Returns whether these events of a run are inside the text their author was

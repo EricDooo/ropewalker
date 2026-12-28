@@ -25,6 +25,8 @@ class Text {
   bool Insert(int at, std::string_view added);
   bool Erase(int at, int count);
 
+  // Returns these letters, or nothing if they go past the end.
+  std::string Part(int at, int count) const;
   std::string ToString() const;
   int size() const { return size_; }
 
@@ -37,6 +39,9 @@ class Text {
   // Returns the block holding position `at`, and turns `at` into the position
   // inside that block.
   int FindBlock(int& at) const;
+
+  // Returns `count` letters of a block, from position `at` on.
+  static std::string_view PartOf(const Block& block, int at, int count);
   void SplitIfBig(int block);
   void JoinIfSmall(int block);
 
