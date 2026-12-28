@@ -70,22 +70,24 @@ by Joseph Gentle and Martin Kleppmann. Each edit is stored just as it was made: 
 Extra work is only needed where edits overlap. The library then replays that stretch and works out which letters
 each person meant. It remembers that work for the next merge, and forgets it once everyone has caught up.
 
+Your program only needs the first three. The files in `internal/` can change at any time.
+
 | File in `ropewalk/` | What it does |
 |---|---|
 | `document` | the public functions |
 | `change` | what people send each other, and turning it into bytes and back |
 | `format` | what formatted text looks like |
-| `tags` | keeping formats in the text, as hidden tags like `<b>` and `</b>` |
-| `merger` | taking in changes, and deciding which ones need the extra work |
-| `walker` | the algorithm: replaying edits that overlap |
-| `pieces` | the letters around an overlap, including deleted ones |
-| `history` | every edit, and who had seen what |
-| `undo` | undoing your own edits while others keep typing |
-| `text` | the text itself |
-| `utf8` | counting and checking letters |
-| `bytes` | writing and reading numbers and texts |
-| `squeeze` | making those bytes smaller |
-| `checksum` | noticing damaged bytes |
+| `internal/tags` | keeping formats in the text, as hidden tags like `<b>` and `</b>` |
+| `internal/merger` | taking in changes, and deciding which ones need the extra work |
+| `internal/walker` | the algorithm: replaying edits that overlap |
+| `internal/pieces` | the letters around an overlap, including deleted ones |
+| `internal/history` | every edit, and who had seen what |
+| `internal/undo` | undoing your own edits while others keep typing |
+| `internal/text` | the text itself |
+| `internal/utf8` | counting and checking letters |
+| `internal/bytes` | writing and reading numbers and texts |
+| `internal/squeeze` | making those bytes smaller |
+| `internal/checksum` | noticing damaged bytes |
 
 ## Bad edits
 

@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/tags.h"
+#include "ropewalk/internal/tags.h"
 
 #include <algorithm>
 #include <charconv>
@@ -16,8 +16,8 @@
 #include <vector>
 
 #include "ropewalk/format.h"
-#include "ropewalk/undo.h"
-#include "ropewalk/utf8.h"
+#include "ropewalk/internal/undo.h"
+#include "ropewalk/internal/utf8.h"
 
 namespace ropewalk::internal {
 namespace {

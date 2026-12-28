@@ -3,7 +3,7 @@
 // Undoing your own edits while others keep typing. An optional number says how
 // many random rounds to do.
 
-#include "ropewalk/undo.h"
+#include "ropewalk/internal/undo.h"
 
 #include <algorithm>
 #include <cstdlib>

@@ -8,8 +8,8 @@
 // The history counts them, but users of the library never see them. Here, a
 // "place" counts them and a "position" does not.
 
-#ifndef ROPEWALK_TAGS_H_
-#define ROPEWALK_TAGS_H_
+#ifndef ROPEWALK_INTERNAL_TAGS_H_
+#define ROPEWALK_INTERNAL_TAGS_H_
 
 #include <string>
 #include <string_view>
@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "ropewalk/format.h"
-#include "ropewalk/undo.h"
+#include "ropewalk/internal/undo.h"
 
 namespace ropewalk::internal {
 
@@ -104,4 +104,4 @@ class Tags {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_TAGS_H_
+#endif  // ROPEWALK_INTERNAL_TAGS_H_

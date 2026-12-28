@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/utf8.h"
+#include "ropewalk/internal/utf8.h"
 
 #include <cstddef>
 #include <cstdint>

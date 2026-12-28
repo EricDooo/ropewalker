@@ -1,7 +1,8 @@
 // Builds Ropewalk itself, so the same program can measure it and the others.
 fn main() {
-    let sources = std::fs::read_dir("../ropewalk")
-        .unwrap()
+    let sources = ["../ropewalk", "../ropewalk/internal"]
+        .into_iter()
+        .flat_map(|folder| std::fs::read_dir(folder).unwrap())
         .map(|file| file.unwrap().path());
     cc::Build::new()
         .cpp(true)

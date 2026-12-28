@@ -1,7 +1,7 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_UNDO_H_
-#define ROPEWALK_UNDO_H_
+#ifndef ROPEWALK_INTERNAL_UNDO_H_
+#define ROPEWALK_INTERNAL_UNDO_H_
 
 #include <span>
 #include <string>
@@ -69,4 +69,4 @@ class UndoStack {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_UNDO_H_
+#endif  // ROPEWALK_INTERNAL_UNDO_H_

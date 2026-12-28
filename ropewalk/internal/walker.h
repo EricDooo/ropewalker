@@ -1,15 +1,15 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_WALKER_H_
-#define ROPEWALK_WALKER_H_
+#ifndef ROPEWALK_INTERNAL_WALKER_H_
+#define ROPEWALK_INTERNAL_WALKER_H_
 
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "ropewalk/history.h"
-#include "ropewalk/pieces.h"
-#include "ropewalk/text.h"
+#include "ropewalk/internal/history.h"
+#include "ropewalk/internal/pieces.h"
+#include "ropewalk/internal/text.h"
 
 namespace ropewalk::internal {
 
@@ -72,4 +72,4 @@ class Walker {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_WALKER_H_
+#endif  // ROPEWALK_INTERNAL_WALKER_H_

@@ -1,13 +1,13 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_PIECES_H_
-#define ROPEWALK_PIECES_H_
+#ifndef ROPEWALK_INTERNAL_PIECES_H_
+#define ROPEWALK_INTERNAL_PIECES_H_
 
 #include <cstdint>
 #include <map>
 #include <vector>
 
-#include "ropewalk/history.h"
+#include "ropewalk/internal/history.h"
 
 namespace ropewalk::internal {
 
@@ -114,4 +114,4 @@ class Pieces {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_PIECES_H_
+#endif  // ROPEWALK_INTERNAL_PIECES_H_

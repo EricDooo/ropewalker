@@ -2,8 +2,8 @@
 
 // Counting letters in UTF-8 text.
 
-#ifndef ROPEWALK_UTF8_H_
-#define ROPEWALK_UTF8_H_
+#ifndef ROPEWALK_INTERNAL_UTF8_H_
+#define ROPEWALK_INTERNAL_UTF8_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -39,4 +39,4 @@ bool IsUtf8(std::string_view text);
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_UTF8_H_
+#endif  // ROPEWALK_INTERNAL_UTF8_H_

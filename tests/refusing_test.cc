@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/bytes.h"
 #include "ropewalk/change.h"
-#include "ropewalk/checksum.h"
 #include "ropewalk/document.h"
+#include "ropewalk/internal/bytes.h"
+#include "ropewalk/internal/checksum.h"
 #include "tests/testing.h"
 
 namespace ropewalk::testing {

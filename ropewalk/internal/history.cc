@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/history.h"
+#include "ropewalk/internal/history.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "ropewalk/change.h"
-#include "ropewalk/utf8.h"
+#include "ropewalk/internal/utf8.h"
 
 namespace ropewalk::internal {
 namespace {

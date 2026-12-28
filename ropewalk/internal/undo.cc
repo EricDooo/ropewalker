@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/undo.h"
+#include "ropewalk/internal/undo.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/utf8.h"
+#include "ropewalk/internal/utf8.h"
 
 namespace ropewalk::internal {
 namespace {

@@ -2,8 +2,8 @@
 
 // The building blocks of everything that gets sent or saved.
 
-#ifndef ROPEWALK_BYTES_H_
-#define ROPEWALK_BYTES_H_
+#ifndef ROPEWALK_INTERNAL_BYTES_H_
+#define ROPEWALK_INTERNAL_BYTES_H_
 
 #include <cstdint>
 #include <string>
@@ -43,4 +43,4 @@ class Reader {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_BYTES_H_
+#endif  // ROPEWALK_INTERNAL_BYTES_H_

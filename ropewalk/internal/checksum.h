@@ -1,7 +1,7 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_CHECKSUM_H_
-#define ROPEWALK_CHECKSUM_H_
+#ifndef ROPEWALK_INTERNAL_CHECKSUM_H_
+#define ROPEWALK_INTERNAL_CHECKSUM_H_
 
 #include <optional>
 #include <string>
@@ -20,4 +20,4 @@ std::optional<std::string_view> Unseal(std::string_view sealed);
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_CHECKSUM_H_
+#endif  // ROPEWALK_INTERNAL_CHECKSUM_H_

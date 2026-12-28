@@ -12,9 +12,11 @@ if(MSVC)
 endif()
 
 add_library(ropewalk
-  ropewalk/bytes.cc ropewalk/change.cc ropewalk/checksum.cc ropewalk/document.cc
-  ropewalk/history.cc ropewalk/merger.cc ropewalk/pieces.cc ropewalk/squeeze.cc
-  ropewalk/tags.cc ropewalk/text.cc ropewalk/undo.cc ropewalk/utf8.cc ropewalk/walker.cc)
+  ropewalk/change.cc ropewalk/document.cc
+  ropewalk/internal/bytes.cc ropewalk/internal/checksum.cc ropewalk/internal/history.cc
+  ropewalk/internal/merger.cc ropewalk/internal/pieces.cc ropewalk/internal/squeeze.cc
+  ropewalk/internal/tags.cc ropewalk/internal/text.cc ropewalk/internal/undo.cc
+  ropewalk/internal/utf8.cc ropewalk/internal/walker.cc)
 target_include_directories(ropewalk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(ropewalk PUBLIC cxx_std_20)  # The headers need it too.
 

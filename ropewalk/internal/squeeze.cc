@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/squeeze.h"
+#include "ropewalk/internal/squeeze.h"
 
 #include <algorithm>
 #include <array>
@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/bytes.h"
+#include "ropewalk/internal/bytes.h"
 
 namespace ropewalk::internal {
 namespace {

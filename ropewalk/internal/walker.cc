@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/walker.h"
+#include "ropewalk/internal/walker.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -10,9 +10,9 @@
 #include <vector>
 
 #include "ropewalk/change.h"
-#include "ropewalk/history.h"
-#include "ropewalk/pieces.h"
-#include "ropewalk/text.h"
+#include "ropewalk/internal/history.h"
+#include "ropewalk/internal/pieces.h"
+#include "ropewalk/internal/text.h"
 
 namespace ropewalk::internal {
 namespace {

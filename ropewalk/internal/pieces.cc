@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/pieces.h"
+#include "ropewalk/internal/pieces.h"
 
 #include <algorithm>
 #include <cassert>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/history.h"
+#include "ropewalk/internal/history.h"
 
 namespace ropewalk::internal {
 namespace {

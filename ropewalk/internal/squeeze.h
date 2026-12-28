@@ -4,13 +4,13 @@
 // before become a reference to the earlier copy, and common bytes get shorter
 // codes than rare ones.
 
-#ifndef ROPEWALK_SQUEEZE_H_
-#define ROPEWALK_SQUEEZE_H_
+#ifndef ROPEWALK_INTERNAL_SQUEEZE_H_
+#define ROPEWALK_INTERNAL_SQUEEZE_H_
 
 #include <string>
 #include <string_view>
 
-#include "ropewalk/bytes.h"
+#include "ropewalk/internal/bytes.h"
 
 namespace ropewalk::internal {
 
@@ -24,4 +24,4 @@ std::string ReadSqueezed(std::string_view known, Reader& in);
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_SQUEEZE_H_
+#endif  // ROPEWALK_INTERNAL_SQUEEZE_H_

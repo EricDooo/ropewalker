@@ -1,7 +1,7 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_MERGER_H_
-#define ROPEWALK_MERGER_H_
+#ifndef ROPEWALK_INTERNAL_MERGER_H_
+#define ROPEWALK_INTERNAL_MERGER_H_
 
 #include <optional>
 #include <span>
@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "ropewalk/change.h"
-#include "ropewalk/history.h"
-#include "ropewalk/text.h"
-#include "ropewalk/walker.h"
+#include "ropewalk/internal/history.h"
+#include "ropewalk/internal/text.h"
+#include "ropewalk/internal/walker.h"
 
 namespace ropewalk::internal {
 
@@ -76,4 +76,4 @@ class Merger {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_MERGER_H_
+#endif  // ROPEWALK_INTERNAL_MERGER_H_

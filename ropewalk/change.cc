@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/bytes.h"
-#include "ropewalk/checksum.h"
-#include "ropewalk/squeeze.h"
-#include "ropewalk/utf8.h"
+#include "ropewalk/internal/bytes.h"
+#include "ropewalk/internal/checksum.h"
+#include "ropewalk/internal/squeeze.h"
+#include "ropewalk/internal/utf8.h"
 
 namespace ropewalk {
 namespace {

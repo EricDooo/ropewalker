@@ -1,7 +1,7 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_HISTORY_H_
-#define ROPEWALK_HISTORY_H_
+#ifndef ROPEWALK_INTERNAL_HISTORY_H_
+#define ROPEWALK_INTERNAL_HISTORY_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -206,4 +206,4 @@ bool FitsInText(const Run& run, Range events, int size);
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_HISTORY_H_
+#endif  // ROPEWALK_INTERNAL_HISTORY_H_

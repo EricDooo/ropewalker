@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/bytes.h"
+#include "ropewalk/internal/bytes.h"
 
 #include <cstdint>
 #include <limits>

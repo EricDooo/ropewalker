@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "ropewalk/bytes.h"
 #include "ropewalk/change.h"
-#include "ropewalk/squeeze.h"
+#include "ropewalk/internal/bytes.h"
+#include "ropewalk/internal/squeeze.h"
 #include "tests/testing.h"
 
 namespace ropewalk::testing {

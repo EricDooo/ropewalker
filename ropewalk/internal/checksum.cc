@@ -1,6 +1,6 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#include "ropewalk/checksum.h"
+#include "ropewalk/internal/checksum.h"
 
 #include <array>
 #include <cstdint>

@@ -1,7 +1,7 @@
 // Licensed under the MIT License. See the LICENSE file.
 
-#ifndef ROPEWALK_TEXT_H_
-#define ROPEWALK_TEXT_H_
+#ifndef ROPEWALK_INTERNAL_TEXT_H_
+#define ROPEWALK_INTERNAL_TEXT_H_
 
 #include <cstddef>
 #include <string>
@@ -51,4 +51,4 @@ class Text {
 
 }  // namespace ropewalk::internal
 
-#endif  // ROPEWALK_TEXT_H_
+#endif  // ROPEWALK_INTERNAL_TEXT_H_
