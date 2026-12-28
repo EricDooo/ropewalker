@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(ropewalk VERSION 0.1.0 LANGUAGES CXX)
+project(ropewalk VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,7 +14,7 @@ endif()
 add_library(ropewalk
   ropewalk/bytes.cc ropewalk/change.cc ropewalk/checksum.cc ropewalk/document.cc
   ropewalk/history.cc ropewalk/merger.cc ropewalk/pieces.cc ropewalk/squeeze.cc
-  ropewalk/text.cc ropewalk/undo.cc ropewalk/utf8.cc ropewalk/walker.cc)
+  ropewalk/tags.cc ropewalk/text.cc ropewalk/undo.cc ropewalk/utf8.cc ropewalk/walker.cc)
 target_include_directories(ropewalk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(ropewalk PUBLIC cxx_std_20)  # The headers need it too.
 
@@ -31,7 +31,7 @@ if(PROJECT_IS_TOP_LEVEL)
   target_compile_options(ropewalk PRIVATE ${warnings})
 
   enable_testing()
-  foreach(test editing_test forgetting_test recorded_test refusing_test
+  foreach(test editing_test forgetting_test formatting_test recorded_test refusing_test
           squeezing_test tracking_test undo_test)
     add_executable(${test} tests/${test}.cc tests/testing.cc)
     target_link_libraries(${test} PRIVATE ropewalk)

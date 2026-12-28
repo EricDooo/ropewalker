@@ -2,6 +2,7 @@
 
 // What one copy of a document sends to another, and how to turn it into bytes.
 // Positions and counts are in letters (Unicode characters), and text is UTF-8.
+// Here they include the hidden letters that formats are made of.
 
 #ifndef ROPEWALK_CHANGE_H_
 #define ROPEWALK_CHANGE_H_

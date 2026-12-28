@@ -81,10 +81,10 @@ Crossed Cross(std::span<const Shift> a, std::span<const Shift> b) {
   return {std::move(second.a), std::move(first.b)};
 }
 
-void UndoStack::Add(Reversal reversal) {
+void UndoStack::Add(OwnEdit reversal) {
   if (is_open_ && !steps_.empty() && steps_.back().others.empty() &&
       steps_.back().step.size() == 1) {
-    Reversal& last = steps_.back().step.front();
+    OwnEdit& last = steps_.back().step.front();
     if (last.erased > 0 && reversal.at == last.at + last.erased &&
         reversal.erased > 0) {
       last.erased += reversal.erased;
@@ -132,7 +132,7 @@ UndoStack::Step UndoStack::Take() {
     steps_.pop_back();
     std::vector<Shift> shifts;
     std::vector<const std::string*> texts;
-    for (const Reversal& reversal : entry.step) {
+    for (const OwnEdit& reversal : entry.step) {
       if (reversal.erased > 0) {
         shifts.push_back({reversal.at, -reversal.erased});
       } else {

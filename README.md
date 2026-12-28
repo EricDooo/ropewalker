@@ -31,13 +31,29 @@ With CMake 3.21 or newer:
 include(FetchContent)
 FetchContent_Declare(ropewalk
   GIT_REPOSITORY https://github.com/EricDooo/ropewalker.git
-  GIT_TAG v0.1.0)
+  GIT_TAG v0.2.0)
 FetchContent_MakeAvailable(ropewalk)
 
 target_link_libraries(your_program PRIVATE ropewalk)
 ```
 
 It needs a compiler that knows C++20, such as a recent GCC, Clang or Visual Studio 2022.
+
+## Bold, links and other formats
+
+```cpp
+ann.Format(0, 5, "bold");
+ann.Format(0, 6, "link", "https://example.com", ropewalk::Edge::kStays);
+
+for (const auto& [text, formats] : ann.formatted()) {
+  // First "Hello" with bold and link, then "!" with only the link.
+}
+```
+
+- The names and values are up to you, and an empty value takes a format off.
+- What somebody types right after a format gets it too, unless you say `kStays`.
+- For a heading or a bullet, give the format to the line break at the end of that line, with `kStays`.
+- If two people pick a different value for the same letters, everyone ends up with the same one.
 
 ## What else it does
 
@@ -58,6 +74,8 @@ each person meant. It remembers that work for the next merge, and forgets it onc
 |---|---|
 | `document` | the public functions |
 | `change` | what people send each other, and turning it into bytes and back |
+| `format` | what formatted text looks like |
+| `tags` | keeping formats in the text, as hidden tags like `<b>` and `</b>` |
 | `merger` | taking in changes, and deciding which ones need the extra work |
 | `walker` | the algorithm: replaying edits that overlap |
 | `pieces` | the letters around an overlap, including deleted ones |
@@ -87,7 +105,9 @@ means two copies are using the same name.
 
 - Until version 1.0, the format of saved files and sent changes can still change. Then a new version can't open old
   files, and everyone who edits together needs the same version.
-- Plain text only: no lists, no bold.
+- A document holds one text with formats. There are no lists, maps or pictures.
+- Version 0.1.0 doesn't know formats, and shows their hidden tags as odd letters.
+- The letters U+FDD0 to U+FDD4 can't be typed, because the tags are made of them. Unicode sets them aside for this.
 - What you can undo, and changes that are still waiting, are not in the saved file.
 - Every open copy needs its own name. `Document` and `Open` make one up, unless you give one yourself. Then make
   sure that no two copies ever use the same one. They would end up different, and `Merge` can't always notice.
@@ -106,8 +126,8 @@ ctest --test-dir build -C Release
 ```
 
 The tests check 1,000 small documents with known answers, seven recorded ones (up to 947,337 edits), random
-editing by groups who share often or rarely, and thousands of impossible or damaged edits. GitHub runs them after
-every push on Linux, Windows and macOS, once more with memory checks, and puts new times on the
+editing and formatting by groups who share often or rarely, and thousands of impossible or damaged edits. GitHub runs
+them after every push on Linux, Windows and macOS, once more with memory checks, and puts new times on the
 [benchmarks page](https://github.com/EricDooo/ropewalker/blob/benchmarks/README.md).
 
 ## Speed
@@ -125,7 +145,7 @@ The same edits, run through Ropewalk and four well-known libraries written in Ru
 
 - Measured on one Windows PC with diamond-types (commit 89ae3a0), Loro 1.21.3, Yrs 0.28.2 and Automerge 0.13.0.
 - Every key press is its own edit, the way an editor would do it.
-- Loro, Yrs and Automerge do more than plain text, such as lists, maps and rich text.
+- Loro, Yrs and Automerge do more than text, such as lists and maps.
 - The files don't all hold the same. Yrs forgets deleted letters.
 
 To run it yourself, you need Rust and the test data from above:

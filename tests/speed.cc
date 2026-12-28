@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -79,9 +80,11 @@ int CountEdits(const Document& document) {
   return edits;
 }
 
-// Makes the same edits again, one letter at a time.
-Document TypeAgain(const std::vector<Change>& changes) {
+// Makes the same edits again, one letter at a time. Makes the last 20 letters
+// bold after every `format_every` edits, or never if that is 0.
+Document TypeAgain(const std::vector<Change>& changes, int format_every = 0) {
   Document typed("author");
+  int until_format = format_every;
   for (const Change& change : changes) {
     const std::string_view text = change.text;
     const int step = change.kind == Kind::kDelete      ? 0
@@ -93,6 +96,10 @@ Document TypeAgain(const std::vector<Change>& changes) {
         typed.Insert(at, text.substr(i, 1));
       } else {
         typed.Erase(at, 1);
+      }
+      if (format_every > 0 && --until_format == 0) {
+        until_format = format_every;
+        typed.Format(std::max(at - 20, 0), std::min(at, 20), "bold");
       }
     }
   }
@@ -112,6 +119,24 @@ void TimeTyping(const Document& paper) {
       UsualTime([&] { return Milliseconds([&] { TypeAgain(changes); }); });
   std::cout << "typing a paper, " << CountEdits(paper)
             << " edits: " << Fixed(time, 1) << " ms\n";
+}
+
+// Types it again, but now with bold parts.
+void TimeFormatting(const Document& paper) {
+  const std::vector<Change> changes = paper.ChangesSince();
+  const Document formatted = TypeAgain(changes, 260);
+  CheckSame(formatted, paper);
+  const double typing =
+      UsualTime([&] { return Milliseconds([&] { TypeAgain(changes, 260); }); });
+  size_t parts = 0;
+  const double reading = UsualTime([&] {
+    return Milliseconds([&] { parts = formatted.formatted().size(); });
+  });
+  std::cout << "making parts of it bold 1000 times: " << Fixed(typing, 1)
+            << " ms, "
+            << Fixed(static_cast<double>(formatted.Save().size()) / 1000, 0)
+            << " KB saved\nreading its " << parts
+            << " parts: " << Fixed(reading, 2) << " ms\n";
 }
 
 void TimeOpening(const Document& paper) {
@@ -207,6 +232,7 @@ void TimeAll() {
   const Document paper = Recorded("automerge-paper");
   TimeTyping(paper);
   TimeOpening(paper);
+  TimeFormatting(paper);
   for (const char* name : {"ff", "git-makefile", "node_nodecc"}) {
     TimeHistory(name);
   }

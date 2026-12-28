@@ -25,8 +25,8 @@ struct Crossed {
 // one was done first. Either way around, the text ends up the same.
 Crossed Cross(std::span<const Shift> a, std::span<const Shift> b);
 
-// What to do to the text to undo an edit: take letters out, or put some in.
-struct Reversal {
+// Something this copy does to its text: take letters out, or put some in.
+struct OwnEdit {
   int at;
   int erased;
   std::string inserted;
@@ -36,11 +36,12 @@ struct Reversal {
 // needs to know where others added or removed letters.
 class UndoStack {
  public:
-  using Step = std::vector<Reversal>;
+  // One after the other.
+  using Step = std::vector<OwnEdit>;
 
   // Adds the way to undo an edit that was just made. If the edit carried on
   // from the last one, both get undone together.
-  void Add(Reversal reversal);
+  void Add(OwnEdit reversal);
 
   // The next edit starts a new step, even if it carries on from the last one.
   void EndStep() { is_open_ = false; }

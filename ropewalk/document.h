@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ropewalk/change.h"
+#include "ropewalk/format.h"
 
 namespace ropewalk {
 
@@ -53,10 +54,17 @@ class Document {
   Document& operator=(Document&&) noexcept;
   ~Document();
 
-  // Both return false, and change nothing, if that is not possible: outside the
-  // text, not UTF-8, or more than two billion edits in all.
+  // These return false, and change nothing, if that is not possible: outside
+  // the text, not UTF-8, or more than two billion edits in all. The letters
+  // U+FDD0 to U+FDD4 are not allowed either, because formats are made of them.
   bool Insert(int at, std::string_view text);
   bool Erase(int at, int count);
+
+  // Gives letters a format, like "bold", or "link" with an address as its
+  // value. The names are up to you. An empty value takes the format off. If
+  // people do this at once, everyone ends up with the same choice.
+  bool Format(int at, int count, std::string_view name,
+              std::string_view value = "true", Edge edge = Edge::kGrows);
 
   // Undo your own edits, or do them again. What others did stays. Both return
   // false if there is nothing left to undo or redo. Typing or deleting letter
@@ -67,6 +75,7 @@ class Document {
   void EndUndoStep();
 
   std::string text() const;
+  std::vector<FormattedText> formatted() const;  // Split where formats change.
   int size() const;
   std::string author() const;
 

@@ -17,9 +17,11 @@
 #include "ropewalk/bytes.h"
 #include "ropewalk/change.h"
 #include "ropewalk/checksum.h"
+#include "ropewalk/format.h"
 #include "ropewalk/history.h"
 #include "ropewalk/merger.h"
 #include "ropewalk/squeeze.h"
+#include "ropewalk/tags.h"
 #include "ropewalk/text.h"
 #include "ropewalk/undo.h"
 #include "ropewalk/utf8.h"
@@ -28,8 +30,10 @@ namespace ropewalk {
 
 using internal::Forgotten;
 using internal::Merger;
+using internal::OwnEdit;
 using internal::Reader;
-using internal::Reversal;
+using internal::Stretch;
+using internal::Tags;
 using internal::Text;
 using internal::TextEdit;
 using internal::UndoStack;
@@ -47,6 +51,11 @@ std::string MakeUpName() {
     name.push_back(kLetters[pick(device)]);
   }
   return name;
+}
+
+// Returns whether people can put this into a document.
+bool IsAllowed(std::string_view text) {
+  return internal::IsUtf8(text) && !internal::HasTagLetters(text);
 }
 
 void PutForgotten(const Forgotten& forgotten, std::string& out) {
@@ -99,6 +108,8 @@ class Document::Impl {
 
   bool Insert(int at, std::string_view text);
   bool Erase(int at, int count);
+  bool Format(int at, int count, std::string_view name, std::string_view value,
+              Edge edge);
 
   // Takes a step back on one stack, and adds the way back to the other.
   bool TakeBack(UndoStack& from, UndoStack& to);
@@ -111,14 +122,28 @@ class Document::Impl {
 
   Merger& merger() { return merger_; }
   const Merger& merger() const { return merger_; }
-  const Text& text() const { return text_; }
+  const Tags& tags() const { return tags_; }
+  int size() const { return text_.size() - tags_.hidden(); }
+  std::string PlainText() const;
+  std::vector<FormattedText> Formatted() const;
   UndoStack& undo() { return undo_; }
   UndoStack& redo() { return redo_; }
 
  private:
-  // Do what `Insert` and `Erase` do, except for remembering how to undo it.
-  bool PutIn(int at, std::string_view text);
-  bool TakeOut(int at, int count);
+  // Change the text and the history. `place` counts hidden letters too. Return
+  // false if that is not possible.
+  bool PutIn(int place, std::string_view text);
+  bool TakeOut(int place, int count);
+
+  // Does as much of a step as there is room for, and returns how to undo it.
+  UndoStack::Step Do(const UndoStack::Step& step);
+
+  // Does a new step, and remembers how to undo it. Returns false if there is no
+  // room for all of it.
+  bool DoNew(const UndoStack::Step& step);
+
+  // Has to be called at the end of everything that can change tags.
+  void UpdateTags();
 
   // Merges the changes that are not early, and adds the others to `early`.
   // Returns false if any of them is impossible. Then nothing has changed.
@@ -128,48 +153,107 @@ class Document::Impl {
   void MergeWaiting();
 
   Merger merger_;
-  Text text_;
+  Text text_;  // With the hidden letters.
+  Tags tags_;
   UndoStack undo_;
   UndoStack redo_;
   std::map<EditId, Change> waiting_;  // By their first edit.
 };
 
-bool Document::Impl::PutIn(int at, std::string_view text) {
+bool Document::Impl::PutIn(int place, std::string_view text) {
   const int64_t letters = internal::CountLetters(text);
-  if (!internal::IsUtf8(text) ||
-      !merger_.history().HasRoom(letters, text.size()) ||
-      !text_.Insert(at, text)) {
+  if (!merger_.history().HasRoom(letters, text.size()) ||
+      !text_.Insert(place, text)) {
     return false;
   }
   if (letters > 0) {
-    merger_.AddOwn(Kind::kInsert, at, static_cast<int>(letters), text);
+    tags_.Note(place, 0, text);
+    merger_.AddOwn(Kind::kInsert, place, static_cast<int>(letters), text);
   }
   return true;
 }
 
-bool Document::Impl::TakeOut(int at, int count) {
-  if (!merger_.history().HasRoom(count, 0) || !text_.Erase(at, count)) {
+bool Document::Impl::TakeOut(int place, int count) {
+  if (!merger_.history().HasRoom(count, 0) || !text_.Erase(place, count)) {
     return false;
   }
   if (count > 0) {
-    merger_.AddOwn(Kind::kDelete, at, count, {});
+    tags_.Note(place, count, {});
+    merger_.AddOwn(Kind::kDelete, place, count, {});
   }
   return true;
 }
 
+UndoStack::Step Document::Impl::Do(const UndoStack::Step& step) {
+  UndoStack::Step way_back;
+  for (const auto& [at, erased, inserted] : step) {
+    const int before = text_.size();
+    std::string removed = text_.Part(at, erased);
+    if (!(erased > 0 ? TakeOut(at, erased) : PutIn(at, inserted))) {
+      break;
+    }
+    way_back.push_back({.at = at,
+                        .erased = std::max(text_.size() - before, 0),
+                        .inserted = std::move(removed)});
+  }
+  std::ranges::reverse(way_back);
+  UpdateTags();
+  return way_back;
+}
+
+bool Document::Impl::DoNew(const UndoStack::Step& step) {
+  int64_t letters = 0;
+  size_t bytes = 0;
+  for (const OwnEdit& edit : step) {
+    letters += edit.erased + internal::CountLetters(edit.inserted);
+    bytes += edit.inserted.size();
+  }
+  if (!merger_.history().HasRoom(letters, bytes)) {
+    return false;
+  }
+  if (step.empty()) {
+    return true;
+  }
+  UndoStack::Step way_back = Do(step);
+  if (way_back.size() == 1) {
+    undo_.Add(std::move(way_back.front()));
+  } else {
+    undo_.AddStep(std::move(way_back));
+  }
+  redo_.Clear();
+  return true;
+}
+
+void Document::Impl::UpdateTags() {
+  if (tags_.is_outdated()) {
+    tags_.Read(text_.ToString());
+  }
+}
+
 bool Document::Impl::Insert(int at, std::string_view text) {
+  if (at < 0 || at > size() || !IsAllowed(text)) {
+    return false;
+  }
+  const int place = tags_.PlaceToType(at);
   const int before = text_.size();
-  if (!PutIn(at, text)) {
+  if (!PutIn(place, text)) {
     return false;
   }
   if (!text.empty()) {
-    undo_.Add({.at = at, .erased = text_.size() - before, .inserted = {}});
+    undo_.Add({.at = place, .erased = text_.size() - before, .inserted = {}});
     redo_.Clear();
   }
   return true;
 }
 
 bool Document::Impl::Erase(int at, int count) {
+  if (at < 0 || count < 0 || at > size() - count) {
+    return false;
+  }
+  if (tags_.hidden() > 0) {
+    return count == 0 || DoNew(tags_.Erase(at, count));
+  }
+  // Without tags, there is only one thing to do.
   std::string erased = text_.Part(at, count);
   if (!TakeOut(at, count)) {
     return false;
@@ -181,22 +265,49 @@ bool Document::Impl::Erase(int at, int count) {
   return true;
 }
 
-bool Document::Impl::TakeBack(UndoStack& from, UndoStack& to) {
-  UndoStack::Step way_back;
-  for (const auto& [at, erased, inserted] : from.Take()) {
-    const int before = text_.size();
-    std::string removed = text_.Part(at, erased);
-    if (!(erased > 0 ? TakeOut(at, erased) : PutIn(at, inserted))) {
-      break;  // There is no room for more edits.
-    }
-    way_back.push_back({.at = at,
-                        .erased = std::max(text_.size() - before, 0),
-                        .inserted = std::move(removed)});
+bool Document::Impl::Format(int at, int count, std::string_view name,
+                            std::string_view value, Edge edge) {
+  const std::string author(merger_.author());
+  if (at < 0 || count < 0 || at > size() - count || name.empty() ||
+      !IsAllowed(name) || !IsAllowed(value) || !IsAllowed(author)) {
+    return false;
   }
+  return count == 0 ||
+         DoNew(tags_.Add({.id = {merger_.history().size(), author},
+                          .at = at,
+                          .count = count,
+                          .name = name,
+                          .value = value,
+                          .edge = edge}));
+}
+
+std::string Document::Impl::PlainText() const {
+  if (tags_.hidden() == 0) {
+    return text_.ToString();
+  }
+  std::string text;
+  for (const Stretch& stretch : tags_.Stretches(text_.size())) {
+    text += text_.Part(stretch.place, stretch.count);
+  }
+  return text;
+}
+
+std::vector<FormattedText> Document::Impl::Formatted() const {
+  std::vector<FormattedText> parts;
+  for (Stretch& stretch : tags_.Stretches(text_.size())) {
+    if (parts.empty() || parts.back().formats != stretch.formats) {
+      parts.push_back({.text = {}, .formats = std::move(stretch.formats)});
+    }
+    parts.back().text += text_.Part(stretch.place, stretch.count);
+  }
+  return parts;
+}
+
+bool Document::Impl::TakeBack(UndoStack& from, UndoStack& to) {
+  UndoStack::Step way_back = Do(from.Take());
   if (way_back.empty()) {
     return false;
   }
-  std::ranges::reverse(way_back);
   to.AddStep(std::move(way_back));
   return true;
 }
@@ -233,9 +344,11 @@ bool Document::Impl::MergeNow(std::span<const Change> changes,
     } else {
       text_.Insert(edit.at, edit.inserted);
     }
+    tags_.Note(edit.at, edit.erased, edit.inserted);
     undo_.NoteOthers({edit.at, text_.size() - before});
     redo_.NoteOthers({edit.at, text_.size() - before});
   }
+  UpdateTags();
   return true;
 }
 
@@ -264,8 +377,12 @@ bool Document::Impl::Load(Reader& in) {
   }
   const std::string text =
       internal::ReadSqueezed(merger_.history().letters(), in);
-  return in.ok() && in.done() && internal::IsUtf8(text) &&
-         text_.Insert(0, text);
+  if (!in.ok() || !in.done() || !internal::IsUtf8(text) ||
+      !text_.Insert(0, text)) {
+    return false;
+  }
+  tags_.Read(text);
+  return true;
 }
 
 // The finished text is in there too, so opening a document never has to replay
@@ -308,9 +425,18 @@ bool Document::Redo() { return impl_->TakeBack(impl_->redo(), impl_->undo()); }
 
 void Document::EndUndoStep() { impl_->undo().EndStep(); }
 
-std::string Document::text() const { return impl_->text().ToString(); }
+bool Document::Format(int at, int count, std::string_view name,
+                      std::string_view value, Edge edge) {
+  return impl_->Format(at, count, name, value, edge);
+}
 
-int Document::size() const { return impl_->text().size(); }
+std::string Document::text() const { return impl_->PlainText(); }
+
+std::vector<FormattedText> Document::formatted() const {
+  return impl_->Formatted();
+}
+
+int Document::size() const { return impl_->size(); }
 
 std::string Document::author() const {
   return std::string(impl_->merger().author());
@@ -328,11 +454,15 @@ MergeResult Document::Merge(std::span<const Change> changes) {
 
 Cursor Document::CursorAt(int at) const {
   const internal::History& history = impl_->merger().history();
-  return {.parents = history.IdsOf(history.heads()), .at = at};
+  return {.parents = history.IdsOf(history.heads()),
+          .at = impl_->tags().PlaceAfterLetterBefore(at)};
 }
 
 std::optional<int> Document::Find(const Cursor& cursor) {
-  return impl_->merger().Find(cursor, size());
+  const Tags& tags = impl_->tags();
+  const std::optional<int> place =
+      impl_->merger().Find(cursor, size() + tags.hidden());
+  return place ? std::optional(tags.PositionOf(*place)) : std::nullopt;
 }
 
 void Document::Forget(const std::vector<Seen>& others) {
