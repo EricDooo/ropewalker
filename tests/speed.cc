@@ -33,6 +33,16 @@ double Milliseconds(const std::function<void()>& run) {
   return seconds.count() * 1000;
 }
 
+// Measures five times and returns the middle one, so one hiccup doesn't count.
+double UsualTime(const std::function<double()>& measure) {
+  std::vector<double> times;
+  for (int i = 0; i < 5; ++i) {
+    times.push_back(measure());
+  }
+  std::ranges::sort(times);
+  return times[2];
+}
+
 // Writes a number with this many digits after the point.
 std::string Fixed(double number, int digits) {
   char text[32];
@@ -61,58 +71,73 @@ Document Recorded(const std::string& name) {
   std::exit(1);
 }
 
-// Types a real research paper again, one letter at a time.
-void TimeTyping(const Document& paper) {
-  const std::vector<Change> changes = paper.ChangesSince();
-  Document typed("author");
+int CountEdits(const Document& document) {
   int edits = 0;
-  const double time = Milliseconds([&] {
-    for (const Change& change : changes) {
-      const std::string_view text = change.text;
-      const int step = change.kind == Kind::kDelete      ? 0
-                       : change.kind == Kind::kBackspace ? -1
-                                                         : 1;
-      for (int i = 0; i < change.count; ++i, ++edits) {
-        const int at = change.at + i * step;
-        if (change.kind == Kind::kInsert) {
-          typed.Insert(at, text.substr(i, 1));
-        } else {
-          typed.Erase(at, 1);
-        }
+  for (const auto& [author, count] : document.seen()) {
+    edits += count;
+  }
+  return edits;
+}
+
+// Makes the same edits again, one letter at a time.
+Document TypeAgain(const std::vector<Change>& changes) {
+  Document typed("author");
+  for (const Change& change : changes) {
+    const std::string_view text = change.text;
+    const int step = change.kind == Kind::kDelete      ? 0
+                     : change.kind == Kind::kBackspace ? -1
+                                                       : 1;
+    for (int i = 0; i < change.count; ++i) {
+      const int at = change.at + i * step;
+      if (change.kind == Kind::kInsert) {
+        typed.Insert(at, text.substr(i, 1));
+      } else {
+        typed.Erase(at, 1);
       }
     }
-  });
-  CheckSame(typed, paper);
-  std::cout << "typing a paper, " << edits << " edits: " << Fixed(time, 1)
-            << " ms\n";
+  }
+  return typed;
+}
+
+// Types a real research paper.
+void TimeTyping(const Document& paper) {
+  const std::vector<Change> changes = paper.ChangesSince();
+  CheckSame(TypeAgain(changes), paper);
+
+  // An idle computer needs a moment to get up to speed.
+  for (double warm_up = 0; warm_up < 2000;) {
+    warm_up += Milliseconds([&] { TypeAgain(changes); });
+  }
+  const double time =
+      UsualTime([&] { return Milliseconds([&] { TypeAgain(changes); }); });
+  std::cout << "typing a paper, " << CountEdits(paper)
+            << " edits: " << Fixed(time, 1) << " ms\n";
 }
 
 void TimeOpening(const Document& paper) {
   const std::string saved = paper.Save();
   std::string text;
-  const double time = Milliseconds(
-      [&] { text = Document::Open(saved, "reader").value().text(); });
+  const double time = UsualTime([&] {
+    return Milliseconds(
+        [&] { text = Document::Open(saved, "reader").value().text(); });
+  });
   std::cout << "opening that paper: " << Fixed(time, 1) << " ms, "
-            << saved.size() / 1000 << " KB saved\n";
+            << Fixed(static_cast<double>(saved.size()) / 1000, 0)
+            << " KB saved\n";
 }
 
 // Merges a real history with many people in it into an empty document.
 void TimeHistory(const std::string& name) {
   const Document original = Recorded(name);
   const std::vector<Change> changes = original.ChangesSince();
-  std::vector<double> times;
-  for (int i = 0; i < 5; ++i) {
+  const double time = UsualTime([&] {
     Document copy("reader");
-    times.push_back(Milliseconds([&] { copy.Merge(changes); }));
+    const double once = Milliseconds([&] { copy.Merge(changes); });
     CheckSame(copy, original);
-  }
-  std::ranges::sort(times);
-  int edits = 0;
-  for (const auto& [author, count] : original.seen()) {
-    edits += count;
-  }
-  std::cout << "merging all of " << name << ", " << edits
-            << " edits: " << Fixed(times[2], 1) << " ms\n";
+    return once;
+  });
+  std::cout << "merging all of " << name << ", " << CountEdits(original)
+            << " edits: " << Fixed(time, 1) << " ms\n";
 }
 
 struct Person {
